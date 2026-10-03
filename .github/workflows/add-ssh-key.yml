@@ -1,0 +1,24 @@
+name: Add SSH key
+on:
+  workflow_dispatch:
+    inputs:
+      pubkey:
+        description: "Public key to authorise for deploy@"
+        required: true
+        default: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILjf4fnLIRpJIBDe6WRVUrw37UtmP1CAaxGYokPr1/8f orwenjodaniel19@gmail.com"
+jobs:
+  add:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          PORT: ${{ secrets.VPS_SSH_PORT || '22' }}
+          PUBKEY: ${{ inputs.pubkey }}
+        run: |
+          set -euo pipefail
+          [[ "$PUBKEY" =~ ^ssh-(ed25519|rsa)\ [A-Za-z0-9+/=]+(\ .*)?$ ]] || { echo "::error::not a public key"; exit 1; }
+          printf '%s\n' "$VPS_SSH_KEY" > k && chmod 600 k
+          printf '%s\n' "$PUBKEY" | ssh -i k -p "$PORT" -o ConnectTimeout=20 -o StrictHostKeyChecking=accept-new "deploy@$VPS_HOST" \
+            'umask 077; mkdir -p ~/.ssh; touch ~/.ssh/authorized_keys; read -r key; grep -qxF "$key" ~/.ssh/authorized_keys || printf "%s\n" "$key" >> ~/.ssh/authorized_keys; echo "authorised: $(printf "%s\n" "$key" | ssh-keygen -lf -)"'
+          rm -f k
