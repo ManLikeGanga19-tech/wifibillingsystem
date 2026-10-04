@@ -11,7 +11,8 @@ M-Pesa, MikroTik provisioning, field operations, and a platform console to run i
 **Website:** [wifios.co.ke](https://wifios.co.ke) ·
 **Docs:** [docs.wifios.co.ke](https://docs.wifios.co.ke) ·
 **Live demo:** [demo.wifios.co.ke](https://demo.wifios.co.ke) ·
-**Changelog:** [CHANGELOG.md](CHANGELOG.md)
+**Changelog:** [CHANGELOG.md](CHANGELOG.md) ·
+**Public overview & releases:** [ManLikeGanga19-tech/wifios](https://github.com/ManLikeGanga19-tech/wifios)
 
 ## What it does
 
@@ -79,4 +80,4 @@ set production values. No secret is ever committed; CI enforces it with gitleaks
 
 ## License
 
-Proprietary. Copyright © 2026 Daniel Oganga. All rights reserved. See [LICENSE](LICENSE).
+Proprietary. Copyright © 2026 Danamo Tech Ltd. All rights reserved. See [LICENSE](LICENSE).
