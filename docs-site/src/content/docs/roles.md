@@ -30,7 +30,7 @@ Changes take effect immediately: if you remove someone's access, their next acti
 
 ## About Danamo (the platform)
 
-WIFI.OS is operated by **Danamo Tech Ltd**. Platform staff cannot wander into your console. If you ask for help and they need to look, they enter through a **time-boxed, recorded** grant — and while they're in, a loud banner tells you so. When it expires, access ends. Every such session is logged.
+WIFI.OS is operated by **[Danamo Tech Ltd](https://danamotech.co.ke)** (Mombasa, Kenya). Platform staff cannot wander into your console. If you ask for help and they need to look, they enter through a **time-boxed, recorded** grant — and while they're in, a loud banner tells you so. When it expires, access ends. Every such session is logged.
 
 ## The read-only demo
 

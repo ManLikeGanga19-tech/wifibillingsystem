@@ -379,7 +379,7 @@ class TestTheLostPhone:
 
     def _platform_owner(self):
         user = UserFactory(
-            operator=None, is_staff=True, role=Role.PLATFORM_OWNER, email="daniel@danamo.co.ke"
+            operator=None, is_staff=True, role=Role.PLATFORM_OWNER, email="daniel@danamotech.co.ke"
         )
         c = APIClient()
         c.force_authenticate(user=user)

@@ -46,7 +46,7 @@ export const MEDIA: Record<string, MediaSlot> = {
     kind: 'shot',
     file: 'hero-rooftop.webp',
     aspect: '16/9',
-    caption: 'A technician bolting a sector antenna to a rooftop mast above a Nairobi estate.',
+    caption: 'A technician bolting a sector antenna to a rooftop mast above a Kenyan estate.',
     brief:
       'Documentary-style photo, not an illustration: a WISP technician on a real ' +
       'Kenyan rooftop (water tanks, mabati, sector antenna on a galvanised pole), ' +
