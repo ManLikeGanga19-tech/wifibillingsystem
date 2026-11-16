@@ -1,6 +1,7 @@
 ---
 import Footer from '../components/Footer.astro';
 import Nav from '../components/Nav.astro';
+import { breadcrumbs, graph, webPage, type Crumb } from '../lib/seo';
 import '../styles/global.css';
 
 interface Props {
@@ -8,33 +9,77 @@ interface Props {
   description: string;
   /** The signup page hides the nav CTA — you are already doing the thing. */
   hideCta?: boolean;
+  /** Utility pages (e.g. find-console) that should never be a search landing page. */
+  noindex?: boolean;
+  /** Breadcrumb trail BELOW Home, e.g. [{ name: 'Pricing', path: '/pricing/' }]. */
+  crumbs?: Crumb[];
+  /** Extra schema.org nodes for this page (FAQPage, SoftwareApplication, …). */
+  schema?: Record<string, unknown>[];
+  /** Social-card image path, relative to the site. */
+  image?: string;
+  imageAlt?: string;
 }
 
-const { title, description, hideCta = false } = Astro.props;
-const canonical = new URL(Astro.url.pathname, Astro.site ?? 'https://wifios.co.ke');
+const {
+  title,
+  description,
+  hideCta = false,
+  noindex = false,
+  crumbs = [],
+  schema = [],
+  image = '/og.png',
+  imageAlt = 'WIFI.OS — ISP billing software for Kenya, paid by M-Pesa',
+} = Astro.props;
+const site = Astro.site ?? new URL('https://wifios.co.ke');
+const canonical = new URL(Astro.url.pathname, site);
+const imageUrl = new URL(image, site).href;
+const jsonLd = graph(
+  webPage({ path: Astro.url.pathname, title, description }),
+  ...(crumbs.length ? [breadcrumbs(crumbs)] : []),
+  ...schema,
+);
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang="en-KE">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
+    <meta
+      name="robots"
+      content={noindex ? 'noindex, follow' : 'index, follow, max-image-preview:large, max-snippet:-1'}
+    />
     <link rel="canonical" href={canonical.href} />
+    <link rel="alternate" hreflang="en-KE" href={canonical.href} />
+    <link rel="alternate" hreflang="x-default" href={canonical.href} />
+    <link rel="sitemap" type="application/xml" href="/sitemap-index.xml" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="author" content="Danamo Tech Ltd" />
+    <meta name="geo.region" content="KE-28" />
+    <meta name="geo.placename" content="Mombasa" />
 
     <!-- This link gets pasted into WhatsApp groups of WISP operators. That preview
          card is doing as much selling as the page itself. -->
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="WIFI.OS" />
+    <meta property="og:locale" content="en_KE" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical.href} />
-    <meta property="og:image" content={new URL('/og.png', Astro.site ?? 'https://wifios.co.ke').href} />
+    <meta property="og:image" content={imageUrl} />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={imageAlt} />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={imageUrl} />
+    <meta name="twitter:image:alt" content={imageAlt} />
     <meta name="theme-color" content="#e4e3e0" />
+    <script type="application/ld+json" set:html={jsonLd} />
   </head>
   <body class="min-h-screen flex flex-col">
     <a

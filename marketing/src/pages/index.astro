@@ -2,6 +2,7 @@
 import Media from '../components/Media.astro';
 import Base from '../layouts/Base.astro';
 import { MEDIA } from '../lib/media';
+import { faqPage, softwareApplication } from '../lib/seo';
 
 /**
  * The homepage sells to ONE person: a Kenyan WISP operator with a few hundred
@@ -88,25 +89,29 @@ const steps = [
 ---
 
 <Base
-  title="WIFI.OS — Billing and M-Pesa payments for Kenyan ISPs"
-  description="Hotspot and PPPoE billing for Kenyan WISPs. Customers pay by M-Pesa and get online automatically. Every shilling attributed. Your first month is free."
+  title="ISP Billing Software Kenya | Hotspot & PPPoE | WIFI.OS"
+  description="Hotspot and PPPoE billing software for Kenyan ISPs. Customers pay by M-Pesa, your MikroTik connects them, every shilling is attributed. First month free."
+  schema={[softwareApplication(), faqPage(faqs)]}
 >
   <!-- HERO -->
   <section class="border-b border-ink">
     <div class="mx-auto grid max-w-6xl gap-10 px-4 py-12 sm:px-6 sm:py-16 lg:grid-cols-2 lg:items-center">
       <div>
-        <p
+        <!-- The H1 states what this IS, in the words people search for. The slogan below
+             keeps its look but is not the heading: a page about ISP billing software
+             whose only H1 never says so gives search engines nothing to rank. -->
+        <h1
           class="inline-flex items-center gap-2 border border-ink bg-card px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-widest"
         >
-          <span class="h-1.5 w-1.5 bg-money"></span>
-          Built in Mombasa, for Kenyan ISPs
-        </p>
+          <span class="h-1.5 w-1.5 bg-money" aria-hidden="true"></span>
+          Hotspot &amp; PPPoE billing software for Kenyan ISPs
+        </h1>
 
-        <h1 class="mt-5 font-serif text-4xl leading-[1.05] font-bold sm:text-5xl lg:text-6xl">
+        <p class="mt-5 font-serif text-4xl leading-[1.05] font-bold sm:text-5xl lg:text-6xl">
           Your customers pay.<br />
           They get online.<br />
           <span class="text-money">You don’t lift a finger.</span>
-        </h1>
+        </p>
 
         <p class="mt-5 max-w-lg text-base leading-relaxed text-ink/75">
           WIFI.OS runs the whole ISP — hotspot and PPPoE billing on M-Pesa, your MikroTiks,
@@ -116,7 +121,7 @@ const steps = [
 
         <div class="mt-7 flex flex-wrap items-center gap-3">
           <a
-            href="/signup"
+            href="/signup/"
             class="inline-flex items-center gap-2 border border-money bg-money px-5 py-3 font-mono text-xs font-bold uppercase text-white transition hover:opacity-85"
           >
             Start free — no card
@@ -130,7 +135,7 @@ const steps = [
         </div>
 
         <p class="mt-4 font-mono text-[11px] text-ink/55">
-          First month free · KES 500/month after · 3% of hotspot sales · No card, no sales call
+          First month free · KES 500/month after · 3% of hotspot sales · No card, no sales call · Built in Mombasa
         </p>
       </div>
 
@@ -283,7 +288,7 @@ const steps = [
           reason you are reading this page.
         </p>
         <a
-          href="/pricing"
+          href="/pricing/"
           class="inline-flex items-center gap-2 border border-paper px-4 py-2.5 font-mono text-[11px] font-bold uppercase transition hover:bg-paper hover:text-ink"
         >
           See exactly what we charge
@@ -323,7 +328,7 @@ const steps = [
         before you take a single shilling.
       </p>
       <a
-        href="/signup"
+        href="/signup/"
         class="mt-7 inline-flex items-center gap-2 border border-money bg-money px-6 py-3.5 font-mono text-xs font-bold uppercase text-white transition hover:opacity-85"
       >
         Create your ISP account

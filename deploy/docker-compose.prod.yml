@@ -171,6 +171,8 @@ services:
     build:
       context: ../marketing
       dockerfile: ../deploy/Dockerfile.static
+      args:
+        SITE_MODE: static  # real 404s + slash redirects (see Dockerfile.static)
     restart: unless-stopped
     security_opt: [no-new-privileges:true]
 
@@ -179,6 +181,8 @@ services:
     build:
       context: ../docs-site
       dockerfile: ../deploy/Dockerfile.static
+      args:
+        SITE_MODE: static  # real 404s + slash redirects (see Dockerfile.static)
     restart: unless-stopped
     security_opt: [no-new-privileges:true]
 

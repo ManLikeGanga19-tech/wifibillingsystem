@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # One Dockerfile for all four frontends. They are all "npm install, npm run build, serve
 # the dist folder" — three near-identical files would just be three things to forget to
 # update.
@@ -25,16 +26,65 @@ FROM caddy:2-alpine
 # Astro emits to dist/, Vite emits to dist/ — both land here.
 COPY --from=build /app/dist /srv
 
-# Serve real files first, then a directory's index.html (Astro's multi-page output puts
-# /signup at /signup/index.html), and only THEN fall back to the root index.html for SPA
-# client routes (so a refresh on /wallet still works). Without the {path}/index.html step,
-# every multi-page route (marketing /signup, /features, …) wrongly falls back to home.
-# The API is NOT proxied here — the edge Caddy owns that.
+# Two serving modes, chosen per service in docker-compose.prod.yml (build arg SITE_MODE):
 #
-# Caching: Vite's /assets/* and Astro's /_astro/* filenames carry a content hash, so a given
-# URL never changes — cache it for a year and the browser never re-asks. Everything else
-# (index.html, the service worker, manifests) revalidates, so a deploy is never hidden
-# behind a stale page. On a ~300 ms link every avoided round trip is felt.
-RUN printf ':80 {\n\troot * /srv\n\tencode zstd gzip\n\t@hashed path /assets/* /_astro/*\n\theader @hashed Cache-Control "public, max-age=31536000, immutable"\n\t@other not path /assets/* /_astro/*\n\theader @other Cache-Control "no-cache"\n\ttry_files {path} {path}/index.html /index.html\n\tfile_server\n}\n' > /etc/caddy/Caddyfile
+#   spa    (consoles, portal) — client-side routing: any unknown path falls back to the root
+#          index.html so a refresh on /wallet still works.
+#   static (marketing, docs) — real multi-page sites. Unknown paths are a REAL 404 (the
+#          site's own 404.html), never the homepage with a 200: a "soft 404" lets search
+#          engines index infinite junk URLs as duplicates of the homepage. A directory URL
+#          without its slash is 301'd to the slashed, canonical form (query string kept, so
+#          utm_* tags survive) instead of serving the same page at two addresses.
+#
+# Both modes: Vite's /assets/* and Astro's /_astro/* filenames carry a content hash, so a
+# given URL never changes — cached for a year. Everything else revalidates, so a deploy is
+# never hidden behind a stale page. The API is NOT proxied here — the edge Caddy owns that.
+COPY <<'SPA' /tmp/Caddyfile.spa
+:80 {
+	root * /srv
+	encode zstd gzip
+	@hashed path /assets/* /_astro/*
+	header @hashed Cache-Control "public, max-age=31536000, immutable"
+	@other not path /assets/* /_astro/*
+	header @other Cache-Control "no-cache"
+	try_files {path} {path}/index.html /index.html
+	file_server
+}
+SPA
+
+COPY <<'STATIC' /tmp/Caddyfile.static
+:80 {
+	root * /srv
+	encode zstd gzip
+	@hashed path /assets/* /_astro/*
+	header @hashed Cache-Control "public, max-age=31536000, immutable"
+	@other not path /assets/* /_astro/*
+	header @other Cache-Control "no-cache"
+
+	@dir {
+		not path */
+		file {path}/index.html
+		expression {query} == ""
+	}
+	redir @dir {path}/ permanent
+	@dirq {
+		not path */
+		file {path}/index.html
+		expression {query} != ""
+	}
+	redir @dirq {path}/?{query} permanent
+
+	try_files {path} {path}/index.html
+	file_server
+
+	handle_errors 404 {
+		rewrite * /404.html
+		file_server
+	}
+}
+STATIC
+
+ARG SITE_MODE=spa
+RUN cp "/tmp/Caddyfile.${SITE_MODE}" /etc/caddy/Caddyfile && caddy validate --config /etc/caddy/Caddyfile
 
 EXPOSE 80

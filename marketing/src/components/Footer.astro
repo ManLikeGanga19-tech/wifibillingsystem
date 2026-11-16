@@ -1,15 +1,18 @@
 ---
 import Logo from './Logo.astro';
+import { SOLUTIONS } from '../lib/solutions';
 const year = new Date().getFullYear();
 
 const columns = [
   {
     title: 'Product',
+    // Real landing pages (src/lib/solutions.ts), not #anchors — every page of the site
+    // links to them, which is how search engines learn they matter.
     links: [
-      { href: '/#product', label: 'Hotspot billing' },
-      { href: '/#product', label: 'PPPoE billing' },
-      { href: '/#product', label: 'MikroTik control' },
-      { href: '/pricing', label: 'Pricing' },
+      ...SOLUTIONS.map((sol) => ({ href: `/${sol.slug}/`, label: sol.label })),
+      { href: '/features/', label: 'All features' },
+      { href: '/pricing/', label: 'Pricing' },
+      { href: 'https://docs.wifios.co.ke/', label: 'Documentation' },
     ],
   },
   {
@@ -17,7 +20,7 @@ const columns = [
     links: [
       { href: '/#how', label: 'How it works' },
       { href: '/#faq', label: 'FAQ' },
-      { href: '/find-console', label: 'Find my console' },
+      { href: '/find-console/', label: 'Find my console' },
       { href: 'mailto:hello@wifios.co.ke', label: 'hello@wifios.co.ke' },
       { href: 'https://danamotech.co.ke', label: 'danamotech.co.ke' },
     ],
@@ -25,8 +28,8 @@ const columns = [
   {
     title: 'Legal',
     links: [
-      { href: '/terms', label: 'Terms of Service' },
-      { href: '/privacy', label: 'Privacy Policy' },
+      { href: '/terms/', label: 'Terms of Service' },
+      { href: '/privacy/', label: 'Privacy Policy' },
     ],
   },
 ];

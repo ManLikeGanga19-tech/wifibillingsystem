@@ -11,7 +11,11 @@ interface Props {
 const { title, description, updated, version } = Astro.props;
 ---
 
-<Base title={`${title} — WIFI.OS`} description={description}>
+<Base
+  title={`${title} — WIFI.OS`}
+  description={description}
+  crumbs={[{ name: title, path: Astro.url.pathname }]}
+>
   <section class="border-b border-ink">
     <div class="mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-14">
       <p class="font-mono text-[10px] font-bold uppercase tracking-widest text-ink/50">Legal</p>

@@ -473,11 +473,11 @@ function Secure({
         />
         <span className="text-ink/80">
           I agree to the{' '}
-          <a href="/terms" target="_blank" className="font-bold underline">
+          <a href="/terms/" target="_blank" className="font-bold underline">
             Terms of Service
           </a>{' '}
           and{' '}
-          <a href="/privacy" target="_blank" className="font-bold underline">
+          <a href="/privacy/" target="_blank" className="font-bold underline">
             Privacy Policy
           </a>
           .

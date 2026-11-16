@@ -1,0 +1,5 @@
+# docs.wifios.co.ke — WIFI.OS documentation (Danamo Tech Ltd, Mombasa)
+User-agent: *
+Allow: /
+
+Sitemap: https://docs.wifios.co.ke/sitemap-index.xml

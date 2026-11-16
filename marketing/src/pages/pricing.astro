@@ -1,6 +1,7 @@
 ---
 import PricingCalculator from '../components/PricingCalculator';
 import Base from '../layouts/Base.astro';
+import { softwareApplication } from '../lib/seo';
 
 /**
  * Pricing is a trust page, not a sales page. A WISP operator has been burned by a
@@ -29,8 +30,10 @@ const tiers = [
 ---
 
 <Base
-  title="Pricing — WIFI.OS"
-  description="KES 500/month, 3% of hotspot sales, and a graduated per-client PPPoE fee from KES 40 down to KES 30. First month free. M-Pesa charges absorbed."
+  title="Pricing — KES 500/month + 3% of Hotspot Sales | WIFI.OS"
+  description="ISP billing pricing in Kenya: KES 500/month, 3% of hotspot sales, PPPoE from KES 40 down to KES 30 per client. First month free. M-Pesa charges absorbed."
+  crumbs={[{ name: 'Pricing', path: '/pricing/' }]}
+  schema={[softwareApplication()]}
 >
   <section class="border-b border-ink">
     <div class="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16">
@@ -178,7 +181,7 @@ const tiers = [
     <div class="mx-auto max-w-6xl px-4 py-16 text-center sm:px-6">
       <h2 class="font-serif text-3xl font-bold sm:text-4xl">Your first month is free.</h2>
       <a
-        href="/signup"
+        href="/signup/"
         class="mt-6 inline-flex items-center gap-2 border border-money bg-money px-6 py-3.5 font-mono text-xs font-bold uppercase text-white transition hover:opacity-85"
       >
         Create your ISP account
