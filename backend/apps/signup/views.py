@@ -161,6 +161,7 @@ class StartView(_Base):
             full_name=s.validated_data["full_name"],
             email=s.validated_data["email"],
             ip=_ip(request),
+            current=_get_draft(request),
         )
         # DELIBERATELY identical whether or not the email already has an account.
         # Confirming "that email is taken" is an account-enumeration oracle.

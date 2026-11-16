@@ -377,3 +377,45 @@ class TestExpiry:
         SignupApplication.objects.update(expires_at=timezone.now() - timedelta(hours=1))
         assert sweep_expired() == 0  # it made a real ISP; the record stays
         assert SignupApplication.objects.count() == 1
+
+
+def test_start_with_someone_elses_email_never_inherits_their_draft():
+    """Audit 2026-11-16: start used to look the draft up BY EMAIL and hand its cookie
+    to whoever asked — so an attacker typing a victim's address got the victim's
+    already-verified draft and could finish the signup with their own password."""
+    victim = APIClient()
+    walk_to_step5(victim, email="v@example.co.ke", company="Vic Net", slug="vicnet")
+
+    attacker = APIClient()
+    start(attacker, email="v@example.co.ke", name="Mallory")
+    state = attacker.get(STATE).json()
+    assert state["step"] == SignupApplication.Step.VERIFY_EMAIL
+    assert state["known"]["email_verified"] is False
+    assert state["known"]["phone"] == ""
+    assert state["known"]["company_name"] == ""
+    r = attacker.post(COMPLETE, {"password": "attacker-pw-1",
+                                 "confirm_password": "attacker-pw-1",
+                                 "accept_tos": True}, format="json")
+    assert r.status_code == 400
+    assert not Operator.objects.filter(slug="vicnet").exists()
+
+    # ...and the victim's own draft is untouched and still completes.
+    r = victim.post(COMPLETE, {"password": "victim-pw-123",
+                               "confirm_password": "victim-pw-123",
+                               "accept_tos": True}, format="json")
+    assert r.status_code == 201
+    assert User.objects.get(email="v@example.co.ke").check_password("victim-pw-123")
+
+
+def test_own_abandoned_draft_does_not_hold_the_slug_against_you():
+    first = APIClient()
+    start(first, email="j@example.co.ke")
+    first.post(VERIFY, {"code": code_from_email()}, format="json")
+    first.post(COMPANY, {"company_name": "Jay Net", "slug": "jaynet"}, format="json")
+
+    # Same person, new browser: a fresh draft, but their own old hold doesn't block them.
+    second = APIClient()
+    start(second, email="j@example.co.ke")
+    second.post(VERIFY, {"code": code_from_email()}, format="json")
+    r = second.post(COMPANY, {"company_name": "Jay Net", "slug": "jaynet"}, format="json")
+    assert r.status_code == 200, r.json()

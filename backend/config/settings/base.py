@@ -492,6 +492,14 @@ EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
 EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
 EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "1") == "1"
+# Implicit TLS (port 465, e.g. smtp.resend.com:465). Mutually exclusive with USE_TLS —
+# Django refuses to start with both set. For 587/STARTTLS leave this 0.
+EMAIL_USE_SSL = os.getenv("EMAIL_USE_SSL", "0") == "1"
+if EMAIL_USE_SSL:
+    EMAIL_USE_TLS = False
+# Signup codes are sent INSIDE the HTTP request. Without a timeout, a provider that
+# accepts the TCP connection and then stalls pins a gunicorn worker indefinitely.
+EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT", "15"))
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "billing@wifios.local")
 
 LANGUAGE_CODE = "en-us"

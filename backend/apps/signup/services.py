@@ -50,12 +50,25 @@ class RateLimited(SignupError):
 # ---- step 1: start -----------------------------------------------------------
 
 
-def start_signup(*, full_name: str, email: str, ip: str | None) -> SignupApplication:
-    """Create (or reuse) a draft and send a verification code.
+def start_signup(
+    *,
+    full_name: str,
+    email: str,
+    ip: str | None,
+    current: SignupApplication | None = None,
+) -> SignupApplication:
+    """Create a draft (or restart the caller's OWN one) and send a verification code.
 
     ALWAYS succeeds from the caller's point of view — see rule 1. If the email
     already has an account we send a "you already have an account" mail instead of
     a code, and still return a draft so the response is indistinguishable.
+
+    `current` is the draft the caller's cookie already points at. It is the ONLY draft
+    that may be reused. Looking a draft up BY EMAIL and handing its cookie back used to
+    let anyone who typed a victim's address inherit the victim's already-verified draft
+    — read their phone/company, then finish the signup with their own password
+    (audit 2026-11-16). The draft id is a bearer capability; it is never given to a
+    caller who didn't already hold it.
     """
     email = email.strip().lower()
 
@@ -64,15 +77,9 @@ def start_signup(*, full_name: str, email: str, ip: str | None) -> SignupApplica
     if ip and not SignupThrottle.hit(f"ip:{ip}", SignupThrottle.MAX_PER_IP):
         raise RateLimited("Too many signups from this network. Try again later.")
 
-    # Reuse an unfinished draft for the same address rather than littering.
-    draft = (
-        SignupApplication.objects.filter(
-            email=email, operator__isnull=True, expires_at__gt=timezone.now()
-        )
-        .order_by("-created_at")
-        .first()
-    )
-    if draft is None:
+    if current is not None and current.email == email and not current.is_complete:
+        draft = current
+    else:
         draft = SignupApplication(email=email, ip_address=ip)
     draft.full_name = full_name.strip()
 
@@ -148,7 +155,8 @@ def slug_available(slug: str, *, exclude_draft=None) -> bool:
         slug=slug, operator__isnull=True, expires_at__gt=timezone.now()
     )
     if exclude_draft is not None:
-        held = held.exclude(pk=exclude_draft.pk)
+        # Your own earlier drafts (same inbox) don't hold a name against you.
+        held = held.exclude(pk=exclude_draft.pk).exclude(email=exclude_draft.email)
     return not held.exists()
 
 
@@ -163,7 +171,8 @@ def name_available(name: str, *, exclude_draft=None) -> bool:
         company_name__iexact=name, operator__isnull=True, expires_at__gt=timezone.now()
     )
     if exclude_draft is not None:
-        held = held.exclude(pk=exclude_draft.pk)
+        # Your own earlier drafts (same inbox) don't hold a name against you.
+        held = held.exclude(pk=exclude_draft.pk).exclude(email=exclude_draft.email)
     return not held.exists()
 
 
