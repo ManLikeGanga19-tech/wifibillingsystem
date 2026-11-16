@@ -66,7 +66,7 @@ export default function LoginView({ onLoggedIn }: { onLoggedIn: () => void }) {
             autoComplete="username"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
-            placeholder="0700… or you@danamo.co.ke"
+            placeholder="0700… or you@danamotech.co.ke"
             className="mt-1"
           />
         </label>

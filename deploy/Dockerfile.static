@@ -30,6 +30,11 @@ COPY --from=build /app/dist /srv
 # client routes (so a refresh on /wallet still works). Without the {path}/index.html step,
 # every multi-page route (marketing /signup, /features, …) wrongly falls back to home.
 # The API is NOT proxied here — the edge Caddy owns that.
-RUN printf ':80 {\n\troot * /srv\n\tencode zstd gzip\n\ttry_files {path} {path}/index.html /index.html\n\tfile_server\n}\n' > /etc/caddy/Caddyfile
+#
+# Caching: Vite's /assets/* and Astro's /_astro/* filenames carry a content hash, so a given
+# URL never changes — cache it for a year and the browser never re-asks. Everything else
+# (index.html, the service worker, manifests) revalidates, so a deploy is never hidden
+# behind a stale page. On a ~300 ms link every avoided round trip is felt.
+RUN printf ':80 {\n\troot * /srv\n\tencode zstd gzip\n\t@hashed path /assets/* /_astro/*\n\theader @hashed Cache-Control "public, max-age=31536000, immutable"\n\t@other not path /assets/* /_astro/*\n\theader @other Cache-Control "no-cache"\n\ttry_files {path} {path}/index.html /index.html\n\tfile_server\n}\n' > /etc/caddy/Caddyfile
 
 EXPOSE 80

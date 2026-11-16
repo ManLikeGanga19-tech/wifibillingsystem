@@ -6,6 +6,7 @@ import DataTable, { type Column } from './DataTable';
 import {
   Badge, Btn, Field, FilterChips, inputCls, Panel, toast, ViewHeader, fmtDateTime, fmtKsh,
 } from './ui';
+import { useRefreshOnFocus } from '../utils/useRefresh';
 
 /** Live status dot, from the 5-minute metering poll. */
 function LiveDot({ client }: { client: PppoeClient }) {
@@ -268,13 +269,9 @@ export default function PppoeClientsView() {
       .catch(() => {});
   }, []);
 
-  // Auto-refresh so a client that just connected flips to "live" on its own. The backend
-  // presence sweep updates the online flag within ~a minute; this reflects it without the
-  // ISP hitting refresh. A silent re-fetch (reload doesn't blank the table).
-  useEffect(() => {
-    const id = window.setInterval(reload, 30_000);
-    return () => window.clearInterval(id);
-  }, [reload]);
+  // Online flags refresh when you come back to the tab (a silent re-fetch — reload doesn't
+  // blank the table). No background timer: a hidden tab makes no requests.
+  useRefreshOnFocus(reload);
 
   const isWireless = form.delivery_method.startsWith('wireless');
   const isFibre = form.delivery_method === 'fibre';

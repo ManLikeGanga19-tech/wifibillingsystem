@@ -1,10 +1,11 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import {
   Megaphone, Send, Users, CheckCircle2, Clock, Loader2, AlertTriangle,
   MessageSquare, ArrowRight, X, Wallet,
 } from 'lucide-react';
 import { api, ApiCampaign, PlatformAccount } from '../api/client';
 import { Badge, Btn, Panel, RefreshBtn, ViewHeader, fmtDateTime, toast } from './ui';
+import { useVisibleInterval } from '../utils/useRefresh';
 
 type Channel = 'sms' | 'whatsapp';
 type Audience = 'all' | 'active' | 'expired';
@@ -28,7 +29,6 @@ export default function MessagingView() {
   const [counts, setCounts] = useState<{ all: number; active: number; expired: number } | null>(null);
   const [account, setAccount] = useState<PlatformAccount | null>(null);
   const [gateway, setGateway] = useState<{ name: string; managed: boolean } | null | false>(null);
-  const pollRef = useRef<number | undefined>(undefined);
 
   // So the Refresh button visibly does something even when nothing has changed.
   const [refreshing, setRefreshing] = useState(false);
@@ -61,13 +61,10 @@ export default function MessagingView() {
     api.campaigns.audience(channel).then(setCounts).catch(() => setCounts(null));
   }, [channel]);
 
-  // Poll for live delivery progress while any campaign is still sending.
-  useEffect(() => {
-    const anySending = (campaigns ?? []).some((c) => c.status === 'sending' || c.status === 'queued');
-    window.clearInterval(pollRef.current);
-    if (anySending) pollRef.current = window.setInterval(loadCampaigns, 4000);
-    return () => window.clearInterval(pollRef.current);
-  }, [campaigns, loadCampaigns]);
+  // Live delivery progress while a campaign is sending — only then, and only while the tab
+  // is visible. Stops by itself once nothing is queued or sending.
+  const anySending = (campaigns ?? []).some((c) => c.status === 'sending' || c.status === 'queued');
+  useVisibleInterval(loadCampaigns, 4000, anySending);
 
   const recipients = counts ? counts[audience] : null;
   const segs = segmentsFor(body);

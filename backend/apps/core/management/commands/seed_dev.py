@@ -104,13 +104,13 @@ class Command(BaseCommand):
                 phone="254700000003",
                 password="admin12345",
                 name="Platform Support",
-                email="support@danamo.co.ke",
+                email="support@danamotech.co.ke",
                 role=Role.PLATFORM_SUPPORT,
                 is_staff=True,
             )
             self.stdout.write(
                 "Platform support -> 254700000003 / admin12345 (read-only, "
-                "or sign in with support@danamo.co.ke)"
+                "or sign in with support@danamotech.co.ke)"
             )
         # The delegated ISP workforce — one login per role so you can click the console as
         # each of them. All on the same dev operator, all admin12345.
