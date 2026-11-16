@@ -15,7 +15,12 @@ import pytest
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.accounts.cookie_auth import ACCESS_COOKIE, ACT_AS_COOKIE, REFRESH_COOKIE
+from apps.accounts.cookie_auth import (
+    ACCESS_COOKIE,
+    ACT_AS_COOKIE,
+    TENANT_ACCESS_COOKIE,
+    TENANT_REFRESH_COOKIE,
+)
 from apps.accounts.models import Role
 from apps.core.models import ImpersonationGrant
 
@@ -42,8 +47,8 @@ class TestCookieLogin:
         )
         assert resp.status_code == 200, resp.content
 
-        access = resp.cookies[ACCESS_COOKIE]
-        refresh = resp.cookies[REFRESH_COOKIE]
+        access = resp.cookies[TENANT_ACCESS_COOKIE]
+        refresh = resp.cookies[TENANT_REFRESH_COOKIE]
         # httpOnly: JavaScript (and therefore XSS) cannot read these
         assert access["httponly"] is True
         assert refresh["httponly"] is True
@@ -70,7 +75,7 @@ class TestCookieLogin:
             "/api/v1/auth/login/", {"phone": user.phone, "password": "wrong"}, format="json"
         )
         assert resp.status_code == 401
-        assert ACCESS_COOKIE not in resp.cookies
+        assert TENANT_ACCESS_COOKIE not in resp.cookies
 
     def test_refresh_renews_the_access_cookie(self):
         user = make_user(is_staff=True)
@@ -80,7 +85,7 @@ class TestCookieLogin:
         )
         resp = c.post("/api/v1/auth/refresh/")
         assert resp.status_code == 200
-        assert resp.cookies[ACCESS_COOKIE].value
+        assert resp.cookies[TENANT_ACCESS_COOKIE].value
 
     def test_refresh_slides_the_session(self):
         """Refresh re-issues BOTH cookies, so an active user's 7-day window moves
@@ -90,12 +95,12 @@ class TestCookieLogin:
         c.post(
             "/api/v1/auth/login/", {"phone": user.phone, "password": PASSWORD}, format="json"
         )
-        old_refresh = c.cookies[REFRESH_COOKIE].value
+        old_refresh = c.cookies[TENANT_REFRESH_COOKIE].value
         resp = c.post("/api/v1/auth/refresh/")
         assert resp.status_code == 200
-        assert resp.cookies[ACCESS_COOKIE].value  # new access
-        assert resp.cookies[REFRESH_COOKIE].value  # new refresh (sliding)
-        assert resp.cookies[REFRESH_COOKIE].value != old_refresh
+        assert resp.cookies[TENANT_ACCESS_COOKIE].value  # new access
+        assert resp.cookies[TENANT_REFRESH_COOKIE].value  # new refresh (sliding)
+        assert resp.cookies[TENANT_REFRESH_COOKIE].value != old_refresh
 
     def test_refresh_for_deactivated_user_is_rejected(self):
         user = make_user(is_staff=True)
@@ -107,7 +112,7 @@ class TestCookieLogin:
         user.save(update_fields=["is_active"])
         resp = c.post("/api/v1/auth/refresh/")
         assert resp.status_code == 401
-        assert resp.cookies[REFRESH_COOKIE].value == ""  # cookie cleared
+        assert resp.cookies[TENANT_REFRESH_COOKIE].value == ""  # cookie cleared
 
     def test_refresh_without_a_session_is_401(self):
         assert APIClient().post("/api/v1/auth/refresh/").status_code == 401
@@ -121,8 +126,8 @@ class TestCookieLogin:
         resp = c.post("/api/v1/auth/logout/")
         assert resp.status_code == 200
         # Cleared = set to empty. Nothing lingers for the next visitor.
-        assert resp.cookies[ACCESS_COOKIE].value == ""
-        assert resp.cookies[REFRESH_COOKIE].value == ""
+        assert resp.cookies[TENANT_ACCESS_COOKIE].value == ""
+        assert resp.cookies[TENANT_REFRESH_COOKIE].value == ""
 
     def test_bearer_tokens_still_work_for_scripts_and_tests(self):
         user = make_user(is_staff=True)
@@ -250,3 +255,69 @@ class TestSelfHealingActingTenant:
         c.force_authenticate(user=user)
         c.credentials(HTTP_X_ACT_AS_TENANT="acme")
         assert c.get("/api/v1/pppoe/clients/").status_code == 403
+
+
+class TestPlatformAndIspSessionsCoexist:
+    """Production bug 2026-11-16: with one parent-domain cookie jar, signing in as the
+    Homelink owner on homelink.wifios.co.ke overwrote the platform owner's cookie, and
+    admin.wifios.co.ke then failed with "Could not load dashboard data" until a re-login
+    (which broke the other tab). Platform sessions stay parent-domain; ISP sessions are
+    host-only under their own names, so both can live in one browser."""
+
+    def _login(self, c, user):
+        return c.post(
+            "/api/v1/auth/login/", {"phone": user.phone, "password": PASSWORD}, format="json"
+        )
+
+    @pytest.fixture(autouse=True)
+    def _parent_domain(self, settings):
+        settings.SESSION_COOKIE_DOMAIN = ".wifios.co.ke"
+
+    def test_scopes_are_written_to_separate_cookies(self):
+        owner = make_user(
+            operator=OperatorFactory(slug="danamo"), is_staff=True, role=Role.PLATFORM_OWNER
+        )
+        isp = make_user(operator=OperatorFactory(slug="homelink"), is_staff=True)
+        c = APIClient()
+
+        r = self._login(c, owner)
+        assert r.cookies[ACCESS_COOKIE]["domain"] == ".wifios.co.ke"
+        assert TENANT_ACCESS_COOKIE not in r.cookies
+        platform_access = c.cookies[ACCESS_COOKIE].value
+
+        r = self._login(c, isp)
+        assert ACCESS_COOKIE not in r.cookies  # the platform session is NOT overwritten
+        assert r.cookies[TENANT_ACCESS_COOKIE]["domain"] == ""  # host-only
+        assert r.cookies[TENANT_REFRESH_COOKIE]["domain"] == ""
+        assert c.cookies[ACCESS_COOKIE].value == platform_access
+
+        # On the ISP's host (both cookies sent) the ISP login wins...
+        assert c.get("/api/v1/me/").json()["phone"] == isp.phone
+        # ...and on admin.* (host-only cookie not sent) the platform owner is still in.
+        admin_tab = APIClient()
+        admin_tab.cookies[ACCESS_COOKIE] = platform_access
+        assert admin_tab.get("/api/v1/me/").json()["phone"] == owner.phone
+
+    def test_lapsed_isp_access_never_falls_back_to_the_platform_identity(self):
+        owner = make_user(is_staff=True, role=Role.PLATFORM_OWNER)
+        isp = make_user(operator=OperatorFactory(slug="homelink"), is_staff=True)
+        c = APIClient()
+        self._login(c, owner)
+        self._login(c, isp)
+        del c.cookies[TENANT_ACCESS_COOKIE]  # expired; the refresh cookie remains
+        assert c.get("/api/v1/me/").status_code == 401  # -> client refreshes, not swaps
+        r = c.post("/api/v1/auth/refresh/")
+        assert r.status_code == 200
+        assert TENANT_ACCESS_COOKIE in r.cookies and ACCESS_COOKIE not in r.cookies
+        assert c.get("/api/v1/me/").json()["phone"] == isp.phone
+
+    def test_isp_logout_leaves_the_platform_session_alone(self):
+        owner = make_user(is_staff=True, role=Role.PLATFORM_OWNER)
+        isp = make_user(operator=OperatorFactory(slug="homelink"), is_staff=True)
+        c = APIClient()
+        self._login(c, owner)
+        self._login(c, isp)
+        r = c.post("/api/v1/auth/logout/")
+        assert r.cookies[TENANT_ACCESS_COOKIE].value == ""
+        assert ACCESS_COOKIE not in r.cookies
+        assert c.get("/api/v1/me/").json()["phone"] == owner.phone

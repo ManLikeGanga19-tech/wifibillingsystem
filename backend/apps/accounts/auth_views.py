@@ -34,7 +34,11 @@ from apps.core.services import audit
 from .cookie_auth import (
     REFRESH_COOKIE,
     SESSION_CLAIM,
-    clear_auth_cookies,
+    TENANT_REFRESH_COOKIE,
+    clear_platform_cookies,
+    clear_session_cookies,
+    clear_tenant_cookies,
+    has_tenant_session,
     make_refresh,
     set_auth_cookies,
 )
@@ -176,7 +180,8 @@ class CookieLoginView(APIView):
         csrf_token = get_token(request)
         resp = Response({"detail": "Signed in.", "csrf_token": csrf_token})
         return set_auth_cookies(
-            resp, access=str(tokens["access"]), refresh=str(tokens["refresh"])
+            resp, access=str(tokens["access"]), refresh=str(tokens["refresh"]),
+            user=serializer.user,
         )
 
 
@@ -211,7 +216,9 @@ class DemoLoginView(APIView):
         refresh = make_refresh(user)
         csrf_token = get_token(request)
         resp = Response({"detail": "Welcome to the demo.", "csrf_token": csrf_token})
-        return set_auth_cookies(resp, access=str(refresh.access_token), refresh=str(refresh))
+        return set_auth_cookies(
+            resp, access=str(refresh.access_token), refresh=str(refresh), user=user
+        )
 
 
 @extend_schema(request=None, responses={200: DetailSerializer, 401: DetailSerializer},
@@ -223,7 +230,11 @@ class CookieRefreshView(APIView):
     authentication_classes = []
 
     def post(self, request):
-        raw = request.COOKIES.get(REFRESH_COOKIE)
+        # Renew the session THIS host is using: its own ISP session if it has one, else
+        # the platform session. Never mint one scope's tokens from the other's cookie.
+        tenant = has_tenant_session(request)
+        raw = request.COOKIES.get(TENANT_REFRESH_COOKIE if tenant else REFRESH_COOKIE)
+        clear = clear_tenant_cookies if tenant else clear_platform_cookies
         if not raw:
             return Response(
                 {"detail": "Not signed in."}, status=status.HTTP_401_UNAUTHORIZED
@@ -236,7 +247,7 @@ class CookieRefreshView(APIView):
             resp = Response(
                 {"detail": "Session expired."}, status=status.HTTP_401_UNAUTHORIZED
             )
-            return clear_auth_cookies(resp)
+            return clear(resp)
 
         # SLIDING SESSION: mint a fresh refresh token too, so the 7-day window moves
         # forward from LAST ACTIVITY, not from login. Someone who uses the console at
@@ -248,23 +259,33 @@ class CookieRefreshView(APIView):
 
         user = User.objects.filter(pk=refresh.payload.get("user_id")).first()
         if user is None or not user.is_active:
-            return clear_auth_cookies(
+            return clear(
                 Response({"detail": "Session expired."}, status=status.HTTP_401_UNAUTHORIZED)
             )
         fresh = make_refresh(user)
         resp = Response({"detail": "Refreshed."})
-        return set_auth_cookies(resp, access=str(fresh.access_token), refresh=str(fresh))
+        if tenant and user.is_platform_staff:
+            # A tenant-scope cookie must never be upgraded into a platform one (or written
+            # into the platform jar) by a refresh. Platform staff sign in for that.
+            return clear(
+                Response({"detail": "Session expired."}, status=status.HTTP_401_UNAUTHORIZED)
+            )
+        return set_auth_cookies(
+            resp, access=str(fresh.access_token), refresh=str(fresh), user=user
+        )
 
 
 @extend_schema(request=None, responses={200: DetailSerializer},
                summary="Sign out (clears every cookie we set)")
 class LogoutView(APIView):
-    """Clear every cookie we set — including any acting-tenant."""
+    """Sign out of the session this host is using — the ISP session if there is one here,
+    otherwise the platform session (and its acting-tenant). The other scope is untouched, so
+    signing out of an ISP console doesn't sign the platform owner out in the next tab."""
 
     permission_classes = [AllowAny]
 
     def post(self, request):
-        return clear_auth_cookies(Response({"detail": "Signed out."}))
+        return clear_session_cookies(request, Response({"detail": "Signed out."}))
 
 
 class ChangePasswordSerializer(serializers.Serializer):
@@ -321,4 +342,6 @@ class ChangePasswordView(APIView):
         # Keep them signed in on THIS session, on freshly-minted tokens.
         refresh = make_refresh(user)
         resp = Response({"detail": "Your password was changed."})
-        return set_auth_cookies(resp, access=str(refresh.access_token), refresh=str(refresh))
+        return set_auth_cookies(
+            resp, access=str(refresh.access_token), refresh=str(refresh), user=user
+        )

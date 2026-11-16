@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { Loader2, ShieldCheck } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
+import BrandMark from './BrandMark';
 import { api, login, logout } from '../api/client';
 import { Btn } from './ui';
 
@@ -42,7 +43,7 @@ export default function LoginView({ onLoggedIn }: { onLoggedIn: () => void }) {
             className="h-11 w-11 rounded-xl mx-auto flex items-center justify-center"
             style={{ background: 'var(--accent-dim)' }}
           >
-            <ShieldCheck className="h-5 w-5" style={{ color: 'var(--accent)' }} />
+            <BrandMark size={20} className="text-[var(--accent)]" />
           </div>
           <h1 className="text-lg font-semibold tracking-tight">WIFI.OS</h1>
           <p

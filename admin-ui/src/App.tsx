@@ -68,6 +68,7 @@ import AccessControlView from './components/AccessControlView';
 import FibrePlantView from './components/FibrePlantView';
 import LocationSharing from './components/LocationSharing';
 import ForcedPasswordChange from './components/ForcedPasswordChange';
+import BrandMark from './components/BrandMark';
 
 // ---- navigation model -------------------------------------------------------
 
@@ -506,12 +507,12 @@ export default function App() {
         {/* Logo */}
         <div className={`p-4 h-14 border-b border-[#141414] flex items-center ${isSidebarCollapsed ? 'justify-center px-1' : 'justify-between'}`}>
           {isSidebarCollapsed ? (
-            <div className="w-5.5 h-5.5 bg-[#141414] rotate-45 shrink-0 flex items-center justify-center" title="WIFI.OS">
-              <span className="text-[9px] text-[#E4E3E0] font-mono -rotate-45 font-extrabold">W</span>
+            <div className="w-7 h-7 bg-[#141414] text-[#E4E3E0] rounded-[5px] shrink-0 flex items-center justify-center" title="WIFI.OS">
+              <BrandMark size={16} />
             </div>
           ) : (
             <div className="flex items-center gap-2">
-              <div className="w-3.5 h-3.5 bg-[#141414] rotate-45 shrink-0"></div>
+              <BrandMark size={16} className="text-[#141414] shrink-0" />
               <span className="font-bold tracking-tighter text-lg uppercase font-mono">WIFI.OS</span>
             </div>
           )}

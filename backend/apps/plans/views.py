@@ -1,5 +1,5 @@
 from rest_framework import viewsets
-from rest_framework.permissions import AllowAny, IsAdminUser
+from rest_framework.permissions import SAFE_METHODS, AllowAny, IsAdminUser
 
 from apps.core.permissions import (
     NotBillingLocked,
@@ -58,7 +58,15 @@ class PlanViewSet(viewsets.ModelViewSet):
         # logged into the console had their cookie sent to the portal too; the old
         # `if is_staff:` branch then resolved the tenant from THEIR acting tenant and
         # the portal would show — and sell — the wrong ISP's plans to that customer.
-        if self.request.query_params.get("router", "").isdigit():
+        #
+        # READS ONLY. The router branch resolves a FOREIGN tenant by design, so it must
+        # never back a write: staff of ISP A sending PATCH /plans/<B's id>/?router=<B's
+        # router> used to get B's plans as their queryset and could reprice them (audit
+        # 2026-11-16). Writes always fall through to acting_tenant() below.
+        if (
+            self.request.method in SAFE_METHODS
+            and self.request.query_params.get("router", "").isdigit()
+        ):
             operator = self._portal_operator()
             return (
                 Plan.objects.filter(

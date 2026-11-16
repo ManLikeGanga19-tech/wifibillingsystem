@@ -93,6 +93,17 @@ docker compose -f deploy/docker-compose.prod.yml exec api python manage.py creat
 Then set their `role` to `platform_owner` in Django admin, and **enrol their
 authenticator immediately.** That account can see every ISP's money.
 
+**Never run `seed_dev` here** — it now refuses with DEBUG off. If a database was ever
+seeded or copied from dev, check for logins still on a password published in this repo:
+
+```bash
+docker compose -f deploy/docker-compose.prod.yml exec api python manage.py reset_seed_passwords          # report
+docker compose -f deploy/docker-compose.prod.yml exec api python manage.py reset_seed_passwords --apply  # reset
+```
+
+`--apply` sets a random temporary password (printed once), forces a change at next
+sign-in and signs out every session.
+
 ---
 
 ## 5. Verify before you trust it

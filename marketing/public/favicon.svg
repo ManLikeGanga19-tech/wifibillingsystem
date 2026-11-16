@@ -1,13 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" fill="#141414" />
-  <rect x="3" y="3" width="26" height="26" fill="none" stroke="#228B22" stroke-width="2" />
-  <text
-    x="16"
-    y="22"
-    font-family="JetBrains Mono, ui-monospace, monospace"
-    font-size="16"
-    font-weight="700"
-    fill="#E4E3E0"
-    text-anchor="middle"
-  >W</text>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#141414"/><g transform="translate(6.5 6.5) scale(2.714)" fill="#E4E3E0"><path d="M0 4A3 3 0 0 1 3 7H2A2 2 0 0 0 0 5ZM0 2A5 5 0 0 1 5 7H4A4 4 0 0 0 0 3ZM0 0A7 7 0 0 1 7 7H6A6 6 0 0 0 0 1ZM0 5.7h1.3V7H0Z"/></g></svg>

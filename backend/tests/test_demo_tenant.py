@@ -103,7 +103,7 @@ class TestDemoLogin:
         resp = c.post("/api/v1/auth/demo/", HTTP_HOST="demo.wifios.co.ke")
         assert resp.status_code == 200
         # the session cookie is set, so a follow-up /me works with no credentials
-        assert "wifios_access" in resp.cookies
+        assert "wifios_t_access" in resp.cookies  # demo is a tenant login: host-only
 
     def test_demo_login_is_refused_on_a_normal_host(self):
         OperatorFactory(slug="homelink", is_demo=False)

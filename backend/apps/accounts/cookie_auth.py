@@ -28,8 +28,22 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework_simplejwt.exceptions import InvalidToken
 from rest_framework_simplejwt.tokens import RefreshToken
 
+# TWO session scopes, so one browser can hold a platform login AND an ISP login at once.
+#
+#   PLATFORM  (wifios_access / wifios_refresh)  — Domain=.wifios.co.ke. Platform staff need
+#             one login across admin.* and every ISP subdomain: "Enter console" opens
+#             <slug>.wifios.co.ke in a new tab and relies on this cookie (+ act_as) being sent.
+#   TENANT    (wifios_t_access / wifios_t_refresh) — HOST-ONLY (no Domain attribute), so an
+#             ISP login lives on that ISP's subdomain and nowhere else.
+#
+# With one shared jar, signing in as an ISP owner on homelink.wifios.co.ke OVERWROTE the
+# platform owner's cookie, and admin.wifios.co.ke then sent the ISP's token to platform
+# endpoints — "Could not load dashboard data" until you signed out and back in (which just
+# broke the other tab). It also meant an ISP's token was sent to every OTHER ISP's host.
 ACCESS_COOKIE = "wifios_access"
 REFRESH_COOKIE = "wifios_refresh"
+TENANT_ACCESS_COOKIE = "wifios_t_access"
+TENANT_REFRESH_COOKIE = "wifios_t_refresh"
 ACT_AS_COOKIE = "wifios_act_as"
 
 #: The session-epoch claim stamped into every token and re-checked on every request. See
@@ -45,34 +59,78 @@ def make_refresh(user):
     return token
 
 
-def _cookie_kwargs(max_age: int) -> dict:
+def _cookie_kwargs(max_age: int, *, host_only: bool = False) -> dict:
     """Same-site by default: in dev the Vite proxy makes the API same-origin, and
     in production the apps and API share the wifios.co.ke parent domain."""
-    return {
+    kwargs = {
         "max_age": max_age,
         "httponly": True,
         "secure": not settings.DEBUG,  # HTTPS-only off localhost
         "samesite": "Lax",
         "path": "/",
-        **({"domain": settings.SESSION_COOKIE_DOMAIN} if settings.SESSION_COOKIE_DOMAIN else {}),
     }
+    if settings.SESSION_COOKIE_DOMAIN and not host_only:
+        kwargs["domain"] = settings.SESSION_COOKIE_DOMAIN
+    return kwargs
 
 
-def set_auth_cookies(response, access: str, refresh: str | None = None):
+def _is_platform(user) -> bool:
+    return bool(getattr(user, "is_platform_staff", False))
+
+
+def has_tenant_session(request) -> bool:
+    """Is there an ISP (host-only) session on THIS host? The refresh cookie is the marker:
+    it outlives the access cookie, so 'access expired' is not mistaken for 'no ISP session'."""
+    return bool(
+        request.COOKIES.get(TENANT_REFRESH_COOKIE) or request.COOKIES.get(TENANT_ACCESS_COOKIE)
+    )
+
+
+def set_auth_cookies(response, access: str, refresh: str | None = None, *, user=None):
+    """Write the session into the scope that matches WHO it is for — platform staff get the
+    parent-domain cookies, everyone else gets host-only ones. Never touches the other scope."""
+    platform = user is None or _is_platform(user)
+    if platform:
+        access_name, refresh_name = ACCESS_COOKIE, REFRESH_COOKIE
+    else:
+        access_name, refresh_name = TENANT_ACCESS_COOKIE, TENANT_REFRESH_COOKIE
+    host_only = not platform
     access_age = int(settings.SIMPLE_JWT["ACCESS_TOKEN_LIFETIME"].total_seconds())
-    response.set_cookie(ACCESS_COOKIE, access, **_cookie_kwargs(access_age))
+    response.set_cookie(access_name, access, **_cookie_kwargs(access_age, host_only=host_only))
     if refresh:
         refresh_age = int(settings.SIMPLE_JWT["REFRESH_TOKEN_LIFETIME"].total_seconds())
-        response.set_cookie(REFRESH_COOKIE, refresh, **_cookie_kwargs(refresh_age))
+        response.set_cookie(
+            refresh_name, refresh, **_cookie_kwargs(refresh_age, host_only=host_only)
+        )
     return response
 
 
-def clear_auth_cookies(response):
+def clear_tenant_cookies(response):
+    for name in (TENANT_ACCESS_COOKIE, TENANT_REFRESH_COOKIE):
+        response.delete_cookie(name, path="/")
+    return response
+
+
+def clear_platform_cookies(response):
     for name in (ACCESS_COOKIE, REFRESH_COOKIE, ACT_AS_COOKIE):
         response.delete_cookie(
             name, path="/", domain=settings.SESSION_COOKIE_DOMAIN or None
         )
     return response
+
+
+def clear_auth_cookies(response):
+    """Both scopes. Use clear_session_cookies(request, ...) to sign out of just one."""
+    return clear_platform_cookies(clear_tenant_cookies(response))
+
+
+def clear_session_cookies(request, response):
+    """Sign out of the session THIS host is actually using: the ISP session if there is one
+    here, otherwise the platform session. Signing out of homelink must not sign the platform
+    owner out of admin.wifios.co.ke in the next tab."""
+    if has_tenant_session(request):
+        return clear_tenant_cookies(response)
+    return clear_platform_cookies(response)
 
 
 def set_act_as_cookie(response, slug: str):
@@ -90,6 +148,18 @@ def clear_act_as_cookie(response):
         ACT_AS_COOKIE, path="/", domain=settings.SESSION_COOKIE_DOMAIN or None
     )
     return response
+
+
+class _CSRFCheckWithReason(CSRFCheck):
+    """Return the reason *string* from _reject instead of the HttpResponseForbidden.
+
+    Django's CsrfViewMiddleware.process_view returns a response object on failure.
+    Stringifying that gives a useless repr like ``<HttpResponseForbidden …>``.  By
+    capturing the raw reason we get the real message — "CSRF cookie not set",
+    "Origin checking failed", etc. — which makes the 403 actually debuggable."""
+
+    def _reject(self, request, reason):
+        return reason
 
 
 class CookieJWTAuthentication(JWTAuthentication):
@@ -117,7 +187,13 @@ class CookieJWTAuthentication(JWTAuthentication):
         if header is not None:
             return super().authenticate(request)  # Bearer: CSRF-immune by design
 
-        raw = request.COOKIES.get(ACCESS_COOKIE)
+        # An ISP session on this host WINS, and is never silently swapped for the platform
+        # one: if its access cookie has lapsed we return None (401 -> the client refreshes
+        # the ISP session) rather than falling through and acting as someone else.
+        if has_tenant_session(request):
+            raw = request.COOKIES.get(TENANT_ACCESS_COOKIE)
+        else:
+            raw = request.COOKIES.get(ACCESS_COOKIE)
         if not raw:
             return None
         validated = self.get_validated_token(raw)
@@ -142,11 +218,8 @@ class CookieJWTAuthentication(JWTAuthentication):
         if request.method in SAFE_METHODS:
             return
 
-        def reject(reason):
-            raise PermissionDenied(f"CSRF Failed: {reason}")
-
-        check = CSRFCheck(lambda req: None)
+        check = _CSRFCheckWithReason(lambda req: None)
         check.process_request(request)
         reason = check.process_view(request, None, (), {})
         if reason:
-            reject(reason)
+            raise PermissionDenied(f"CSRF Failed: {reason}")

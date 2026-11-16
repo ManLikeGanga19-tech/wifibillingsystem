@@ -31,6 +31,8 @@ const canonical = new URL(Astro.url.pathname, Astro.site ?? 'https://wifios.co.k
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical.href} />
     <meta property="og:image" content={new URL('/og.png', Astro.site ?? 'https://wifios.co.ke').href} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#e4e3e0" />
   </head>

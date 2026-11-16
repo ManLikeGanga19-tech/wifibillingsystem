@@ -127,6 +127,12 @@ jobs:
   audit:
     name: Security — dependencies and secrets
     runs-on: ubuntu-latest
+    # gitleaks-action lists the PR's commits through the API; without pull-requests:read
+    # the default token 403s ("Resource not accessible by integration") and the scan
+    # fails without having scanned anything.
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -191,21 +197,20 @@ jobs:
           ignore-unfixed: true
 
   # ---------------------------------------------------------------------------
-  # Deploy to STAGING — only after every check above is green, only on the `staging`
-  # branch, only on a real push (never a PR). `main` is reserved for PRODUCTION and is
-  # deliberately NOT a deploy trigger here, so a merge to main never touches the staging
-  # box (and won't touch production until a production deploy job is added). This is why
-  # we stopped deploying by hand: a broken build, a missing migration, or a committed
-  # secret never reaches the box, because deploy doesn't run unless backend + frontends
-  # + audit + images all pass first.
+  # Deploy to the VPS — only after every check above is green, only on `main`, only on a
+  # real push (never a PR). Since 2026-11-16 `main` is the deploy branch (the one live box
+  # at 94.72.102.13 serves real ISPs); `staging` no longer deploys. This is why we stopped
+  # deploying by hand: a broken build, a missing migration, or a committed secret never
+  # reaches the box, because deploy doesn't run unless backend + frontends + audit + images
+  # all pass first.
   # ---------------------------------------------------------------------------
   deploy:
-    name: Deploy to staging
+    name: Deploy to production (main)
     needs: [backend, frontends, audit, images]
-    if: github.ref == 'refs/heads/staging' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     concurrency:
-      group: deploy-staging
+      group: deploy-production
       cancel-in-progress: false # never interrupt a deploy mid-flight
     steps:
       - uses: actions/checkout@v4

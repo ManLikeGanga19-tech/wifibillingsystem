@@ -343,3 +343,31 @@ class TestOwnSubdomainBeatsImpersonationCookie:
         resp = c.get("/api/v1/pppoe/plans/", HTTP_HOST="otherx.wifios.co.ke")
         names = [p["name"] for p in resp.json()["results"]]
         assert "Other Plan" in names
+
+
+def test_router_param_cannot_turn_a_plan_write_cross_tenant():
+    """Audit 2026-11-16: the portal's ?router= branch resolved the ROUTER's owner for
+    every method, so staff of ISP A could PATCH/DELETE ISP B's plans by appending B's
+    router id. The branch is now reads-only; writes always use the acting tenant."""
+    from apps.plans.models import Plan
+
+    from .factories import PlanFactory, RouterFactory
+
+    a = OperatorFactory(slug="isp-a")
+    b = OperatorFactory(slug="isp-b")
+    b_router = RouterFactory(operator=b)
+    b_plan = PlanFactory(operator=b, is_active=True, plan_type=Plan.PlanType.HOTSPOT, price=30)
+    c = APIClient()
+    c.force_authenticate(user=UserFactory(operator=a, is_staff=True))
+
+    r = c.patch(f"/api/v1/plans/{b_plan.pk}/?router={b_router.pk}", {"price": 1},
+                format="json")
+    assert r.status_code == 404
+    r = c.delete(f"/api/v1/plans/{b_plan.pk}/?router={b_router.pk}")
+    assert r.status_code == 404
+    b_plan.refresh_from_db()
+    assert b_plan.price == 30
+
+    # The legitimate portal read through ?router= still works.
+    r = APIClient().get(f"/api/v1/plans/?router={b_router.pk}")
+    assert r.status_code == 200
