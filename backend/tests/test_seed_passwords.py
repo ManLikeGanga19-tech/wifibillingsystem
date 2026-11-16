@@ -47,3 +47,35 @@ def test_reset_seed_passwords_reports_then_resets():
     assert weak.check_password(temp)
     demo_user.refresh_from_db()
     assert demo_user.check_password("demo1234")  # the public demo login is left alone
+
+
+def test_set_login_sets_email_and_prompted_password(monkeypatch):
+    from apps.accounts.models import Role
+
+    isp = OperatorFactory(slug="homelink")
+    owner = UserFactory(operator=isp, role=Role.TENANT_OWNER, is_staff=True)
+    answers = iter(["Homelink@2026", "Homelink@2026"])
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": next(answers))
+    call_command("set_login", "--owner-of", "homelink", "--email", "Owner@Example.com",
+                 stdout=StringIO())
+    owner.refresh_from_db()
+    assert owner.email == "owner@example.com"
+    assert owner.check_password("Homelink@2026")
+
+
+def test_set_login_refuses_an_email_another_login_uses(monkeypatch):
+    UserFactory(email="taken@example.com")
+    other = UserFactory()
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": "whatever-123")
+    with pytest.raises(CommandError):
+        call_command("set_login", "--phone", other.phone, "--email", "taken@example.com")
+
+
+def test_set_login_can_move_a_login_to_a_new_phone(monkeypatch):
+    user = UserFactory(phone="254700000000")
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": "Daniel.45_")
+    call_command("set_login", "--phone", "254700000000", "--new-phone", "0797233957",
+                 stdout=StringIO())
+    user.refresh_from_db()
+    assert user.phone == "254797233957"
+    assert user.check_password("Daniel.45_")
