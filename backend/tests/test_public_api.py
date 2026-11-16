@@ -19,7 +19,7 @@ import pytest
 from django.test import Client as DjangoClient
 from rest_framework.test import APIClient
 
-from apps.accounts.cookie_auth import ACCESS_COOKIE
+from apps.accounts.cookie_auth import TENANT_ACCESS_COOKIE
 from apps.accounts.models import Role
 from apps.plans.models import Plan
 
@@ -93,7 +93,7 @@ class TestPortalIsAnonymous:
         # It must NOT be a CSRF/permission failure. (502 is fine — no real Daraja
         # in tests; what matters is that we got PAST auth and into the handler.)
         assert resp.status_code != 403, resp.content
-        assert ACCESS_COOKIE in c.cookies  # the cookie really was there
+        assert TENANT_ACCESS_COOKIE in c.cookies  # the cookie really was there
 
     def test_portal_plans_follow_the_ROUTER_not_the_staff_cookie(self):
         """THE QUIETER BUG. Two ISPs. A platform admin is acting as ISP A. A customer
