@@ -326,12 +326,28 @@ def _send_code(email: str, name: str, code: str) -> None:
     )
 
 
+PLATFORM_CONSOLE_URL = "https://admin.wifios.co.ke"
+
+
 def console_url_for(user) -> str:
     """An ISP does not sign in at a shared front door — they sign in at their OWN
-    address. There is no generic /signin to send anybody to."""
+    address. Platform staff with no ISP of their own sign in at Platform Control."""
     if user and user.operator:
         return f"https://{user.operator.slug}.wifios.co.ke"
+    if user and user.is_platform_staff:
+        return PLATFORM_CONSOLE_URL
     return CONSOLE_URL
+
+
+def console_links_for(user) -> list[tuple[str, str]]:
+    """Every console this login can sign in to, as (label, url). A platform owner who also
+    runs an ISP has two doors and gets both."""
+    links = []
+    if user.operator:
+        links.append((user.operator.name, f"https://{user.operator.slug}.wifios.co.ke"))
+    if user.is_platform_staff:
+        links.append(("Platform Control", PLATFORM_CONSOLE_URL))
+    return links
 
 
 def _send_already_registered(email: str) -> None:
@@ -372,17 +388,25 @@ def find_console(*, email: str, ip: str | None = None) -> None:
     if ip and not SignupThrottle.hit(f"ip:{ip}", SignupThrottle.MAX_PER_IP):
         raise RateLimited("Too many requests from this network. Try again later.")
 
-    user = User.objects.filter(email__iexact=email).select_related("operator").first()
-    if user is None or user.operator is None:
+    user = (
+        User.objects.filter(email__iexact=email, is_active=True)
+        .select_related("operator")
+        .first()
+    )
+    links = console_links_for(user) if user else []
+    if not links:
         # Say nothing, send nothing, act the same. The 200 the caller gets is a lie
         # by omission, and it is the whole point.
-        logger.info("Console lookup for unknown address %s — no mail sent", email)
+        logger.info("Console lookup for an address with no console — no mail sent")
         return
 
+    # Platform staff used to fall through here as "unknown" (no operator), so the platform
+    # owner asking for his own link got silence (fixed 2026-11-16).
+    listed = "\n".join(f"    {label}: {url}" for label, url in links)
     _send(
-        f"Your WIFI.OS console — {user.operator.name}",
+        "Your WIFI.OS console" + (f" — {user.operator.name}" if user.operator else ""),
         f"Hi {user.name or 'there'},\n\n"
-        f"Here is your console:\n\n    {console_url_for(user)}\n\n"
+        f"Here is where you sign in:\n\n{listed}\n\n"
         "Sign in with this email address or your phone number, and the password you "
         "set when you signed up.\n\n"
         "If you didn't ask for this, you can ignore it — nothing has changed.\n\n"
