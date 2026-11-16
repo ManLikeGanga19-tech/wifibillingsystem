@@ -602,10 +602,16 @@ class MikroTikRestAdapter(ProvisioningAdapter):
                     diag.notes.append("could not read the firewall mangle rules")
 
                 # Simple-queue count — a double-limit (profile + leftover queue) shows here.
+                # STATIC queues only: RouterOS creates a DYNAMIC queue per dialled-in PPPoE
+                # client from its profile's rate-limit — that is the plan working, not a
+                # leftover. Counting those flagged every healthy PPPoE router as
+                # "double-limited" (seen on the production RB951, 2026-11-17).
                 try:
-                    q = c.get("/queue/simple", params={".proplist": ".id"})
+                    q = c.get("/queue/simple", params={".proplist": ".id,dynamic"})
                     q.raise_for_status()
-                    diag.simple_queue_count = len(q.json())
+                    diag.simple_queue_count = sum(
+                        1 for row in q.json() if str(row.get("dynamic", "false")) != "true"
+                    )
                 except httpx.HTTPError:
                     diag.notes.append("could not read simple queues")
 

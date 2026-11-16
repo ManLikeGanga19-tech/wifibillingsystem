@@ -159,6 +159,28 @@ class TestMssClampClientSideMatch:
         adapter.ensure_pppoe_mss_clamp()
         mc.put.assert_called_once()
 
+    def test_dynamic_pppoe_queues_are_not_counted_as_leftovers(self, mocker):
+        """RouterOS makes a DYNAMIC simple queue per dialled-in PPPoE client from its
+        profile rate-limit. Counting those flagged the healthy production RB951 as
+        double-limited (2026-11-17). Only static queues are leftovers."""
+        adapter = self._adapter()
+        mc = self._mock_client(mocker, adapter, [])
+
+        def _get(path, params=None):
+            resp = mocker.MagicMock(status_code=200)
+            resp.json.return_value = {
+                "/system/resource": {"board-name": "RB951", "cpu-load": "4"},
+                "/queue/simple": [
+                    {".id": "*1", "dynamic": "true"},
+                    {".id": "*2", "dynamic": "true"},
+                    {".id": "*3", "dynamic": "false"},
+                ],
+            }.get(path, [])
+            return resp
+
+        mc.get.side_effect = _get
+        assert adapter.get_speed_diagnostics().simple_queue_count == 1
+
     def test_cleans_up_duplicates(self, mocker):
         adapter = self._adapter()
         mc = self._mock_client(mocker, adapter, [

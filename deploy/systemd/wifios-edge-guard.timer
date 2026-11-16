@@ -1,0 +1,9 @@
+[Unit]
+Description=WIFI.OS edge guard periodic safety-net
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=60
+AccuracySec=10s
+Unit=wifios-edge-guard.service
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,8 @@
+[Unit]
+Description=WIFI.OS WireGuard hub sync (add newly enrolled routers to wg0)
+After=docker.service wg-quick@wg0.service
+Wants=docker.service
+[Service]
+Type=oneshot
+ExecStart=/home/deploy/wifios/deploy/wg-hub-sync.sh
+Nice=5
