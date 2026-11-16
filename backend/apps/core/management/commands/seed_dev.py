@@ -1,8 +1,10 @@
 """Seed local development data: operator, plans, a dummy router, and an admin login."""
 
+import os
 from datetime import timedelta
 
-from django.core.management.base import BaseCommand
+from django.conf import settings
+from django.core.management.base import BaseCommand, CommandError
 
 from apps.accounts.models import Role, User
 from apps.core.models import Operator
@@ -22,6 +24,15 @@ class Command(BaseCommand):
     help = "Seed development data (idempotent)"
 
     def handle(self, *args, **options):
+        # This command creates the platform OWNER with a password printed in the README.
+        # Run once against production, it leaves a superuser anyone can sign in as — which
+        # is exactly what happened (audit 2026-11-16). It only runs where DEBUG is on,
+        # or where someone has explicitly opted a throwaway box in.
+        if not settings.DEBUG and os.getenv("ALLOW_DEV_SEED") != "1":
+            raise CommandError(
+                "seed_dev creates logins with a public password and refuses to run with "
+                "DEBUG off. On a throwaway staging box, set ALLOW_DEV_SEED=1."
+            )
         operator, created = Operator.objects.get_or_create(
             slug="default",
             defaults={"name": "My WISP", "status": Operator.Status.ACTIVE},
