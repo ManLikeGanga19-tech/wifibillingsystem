@@ -1,6 +1,7 @@
 ---
 import Media from '../components/Media.astro';
 import Base from '../layouts/Base.astro';
+import { softwareApplication } from '../lib/seo';
 import { MEDIA } from '../lib/media';
 
 /**
@@ -140,8 +141,10 @@ const groups: Group[] = [
 ---
 
 <Base
-  title="Features — WIFI.OS"
-  description="Everything WIFI.OS does for a Kenyan ISP: hotspot and PPPoE billing, M-Pesa payments, MikroTik control, SMS, reports, and bank-grade security."
+  title="Features: M-Pesa, MikroTik & PPPoE Billing | WIFI.OS"
+  description="Every WIFI.OS feature for Kenyan ISPs: M-Pesa STK Push hotspot billing, PPPoE invoicing and auto-suspension, MikroTik control, SMS, fibre maps and reports."
+  crumbs={[{ name: 'Features', path: '/features/' }]}
+  schema={[softwareApplication()]}
 >
   <!-- HERO -->
   <section class="border-b border-ink">
@@ -157,13 +160,13 @@ const groups: Group[] = [
       </p>
       <div class="mt-7 flex flex-wrap gap-3">
         <a
-          href="/signup"
+          href="/signup/"
           class="inline-flex items-center gap-2 border border-money bg-money px-5 py-3 font-mono text-xs font-bold uppercase text-white transition hover:opacity-85"
         >
           Start free
         </a>
         <a
-          href="/pricing"
+          href="/pricing/"
           class="inline-flex items-center gap-2 border border-ink bg-card px-5 py-3 font-mono text-xs font-bold uppercase transition hover:bg-hover"
         >
           See pricing
@@ -244,7 +247,7 @@ const groups: Group[] = [
         payment.
       </p>
       <a
-        href="/signup"
+        href="/signup/"
         class="mt-7 inline-flex items-center gap-2 border border-money bg-money px-6 py-3.5 font-mono text-xs font-bold uppercase text-white transition hover:opacity-85"
       >
         Create your ISP account

@@ -22,6 +22,35 @@ export default defineConfig({
       description: 'How to run your ISP on WIFI.OS — hotspot, PPPoE, billing and more.',
       tagline: 'The billing system for Kenyan WISPs.',
       credits: false,
+      favicon: '/favicon.svg',
+      // en-KE: the audience is Kenyan ISPs; it also sets <html lang> for search engines.
+      locales: { root: { label: 'English', lang: 'en-KE' } },
+      head: [
+        { tag: 'meta', attrs: { property: 'og:site_name', content: 'WIFI.OS Docs' } },
+        { tag: 'meta', attrs: { property: 'og:locale', content: 'en_KE' } },
+        { tag: 'meta', attrs: { property: 'og:image', content: 'https://docs.wifios.co.ke/og.png' } },
+        { tag: 'meta', attrs: { property: 'og:image:width', content: '1200' } },
+        { tag: 'meta', attrs: { property: 'og:image:height', content: '630' } },
+        { tag: 'meta', attrs: { name: 'twitter:card', content: 'summary_large_image' } },
+        { tag: 'meta', attrs: { name: 'twitter:image', content: 'https://docs.wifios.co.ke/og.png' } },
+        // The docs are the SAME organisation and product as wifios.co.ke — reference the
+        // marketing site's entities by @id so search engines join them, not duplicate them.
+        {
+          tag: 'script',
+          attrs: { type: 'application/ld+json' },
+          content: JSON.stringify({
+            '@context': 'https://schema.org',
+            '@type': 'WebSite',
+            '@id': 'https://docs.wifios.co.ke/#website',
+            url: 'https://docs.wifios.co.ke/',
+            name: 'WIFI.OS Docs',
+            description: 'How to run your ISP on WIFI.OS — hotspot, PPPoE, billing and more.',
+            inLanguage: 'en-KE',
+            publisher: { '@id': 'https://wifios.co.ke/#organization' },
+            about: { '@id': 'https://wifios.co.ke/#software' },
+          }),
+        },
+      ],
       pagination: true,
       // The WIFI.OS brand skin — without it the docs render in Starlight's stock theme and read
       // as a different product from the console and marketing site.

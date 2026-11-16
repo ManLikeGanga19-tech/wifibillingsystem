@@ -109,10 +109,36 @@
 	}
 }
 
+# Hosts that must NEVER appear in search results: every ISP console + captive portal,
+# Platform Control, and the raw API. Each new ISP adds a login page that, if indexed,
+# is thin duplicate content competing with the marketing site — and a list of our
+# customers for anyone who searches site:wifios.co.ke. X-Robots-Tag covers every response
+# (HTML, JSON, files); robots.txt still ALLOWS crawling on purpose, because a crawler that
+# is blocked never sees the noindex and may index the bare URL anyway.
+(private_host) {
+	header X-Robots-Tag "noindex, nofollow, noarchive"
+	handle /robots.txt {
+		header Content-Type "text/plain; charset=utf-8"
+		respond <<TXT
+			# Private application host — not for search engines.
+			User-agent: *
+			Disallow: /api/
+			TXT 200
+	}
+}
+
+# ---------------------------------------------------------------------------
+# www -> apex. One canonical host: www served a full duplicate of the site before.
+# ---------------------------------------------------------------------------
+www.wifios.co.ke {
+	import security_headers
+	redir https://wifios.co.ke{uri} permanent
+}
+
 # ---------------------------------------------------------------------------
 # The marketing site
 # ---------------------------------------------------------------------------
-wifios.co.ke, www.wifios.co.ke {
+wifios.co.ke {
 	import security_headers
 	# The marketing site is a static Astro build. Its islands (the signup wizard) hydrate
 	# via small INLINE scripts, so script-src needs 'unsafe-inline' here or the wizard
@@ -143,6 +169,7 @@ wifios.co.ke, www.wifios.co.ke {
 # ---------------------------------------------------------------------------
 api.wifios.co.ke {
 	import security_headers
+	import private_host
 	import api_backend
 	encode zstd gzip
 }
@@ -154,6 +181,7 @@ api.wifios.co.ke {
 admin.wifios.co.ke {
 	import security_headers
 	import csp_spa
+	import private_host
 
 	handle /api/* {
 		import api_backend
@@ -192,6 +220,7 @@ docs.wifios.co.ke {
 *.wifios.co.ke {
 	import security_headers
 	import csp_console
+	import private_host
 
 	# Same-origin API: the cookie just works.
 	handle /api/* {

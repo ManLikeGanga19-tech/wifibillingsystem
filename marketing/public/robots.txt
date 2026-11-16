@@ -1,0 +1,8 @@
+# wifios.co.ke — WIFI.OS marketing site (Danamo Tech Ltd, Mombasa)
+User-agent: *
+Allow: /
+# The signup/console API is not content.
+Disallow: /api/
+
+Sitemap: https://wifios.co.ke/sitemap-index.xml
+Sitemap: https://docs.wifios.co.ke/sitemap-index.xml

@@ -1,0 +1,139 @@
+---
+import Base from '../layouts/Base.astro';
+import { faqPage, softwareApplication } from '../lib/seo';
+import { SOLUTIONS, solutionBySlug, type Solution } from '../lib/solutions';
+
+/**
+ * One landing page per search intent (see src/lib/solutions.ts). Statically generated —
+ * every slug is a real file at build time, so unknown slugs are a true 404.
+ */
+export function getStaticPaths() {
+  return SOLUTIONS.map((s) => ({ params: { solution: s.slug }, props: { s } }));
+}
+
+const { s } = Astro.props as { s: Solution };
+const related = s.related.map(solutionBySlug).filter(Boolean) as Solution[];
+---
+
+<Base
+  title={s.title}
+  description={s.description}
+  crumbs={[{ name: s.label, path: `/${s.slug}/` }]}
+  schema={[softwareApplication(), faqPage(s.faqs)]}
+>
+  <!-- HERO -->
+  <section class="border-b border-ink">
+    <div class="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16">
+      <nav aria-label="Breadcrumb" class="font-mono text-[10px] uppercase tracking-widest text-ink/50">
+        <a href="/" class="hover:text-ink">Home</a>
+        <span aria-hidden="true"> / </span>
+        <span aria-current="page">{s.label}</span>
+      </nav>
+      <p class="mt-4 font-mono text-[10px] font-bold uppercase tracking-widest text-money">{s.eyebrow}</p>
+      <h1 class="mt-2 max-w-4xl font-serif text-4xl leading-tight font-bold sm:text-5xl">{s.h1}</h1>
+      {
+        s.lede.map((p) => (
+          <p class="mt-4 max-w-3xl text-base leading-relaxed text-ink/75">{p}</p>
+        ))
+      }
+      <div class="mt-7 flex flex-wrap items-center gap-3">
+        <a
+          href="/signup/"
+          class="inline-flex items-center gap-2 border border-money bg-money px-5 py-3 font-mono text-xs font-bold uppercase text-white transition hover:opacity-85"
+        >
+          Start free — no card
+        </a>
+        <a
+          href="/pricing/"
+          class="inline-flex items-center gap-2 border border-ink bg-card px-5 py-3 font-mono text-xs font-bold uppercase transition hover:bg-hover"
+        >
+          See pricing
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTIONS -->
+  {
+    s.sections.map((sec, i) => (
+      <section class={`border-b border-ink ${i % 2 === 0 ? 'bg-card' : ''}`}>
+        <div class="mx-auto max-w-6xl px-4 py-14 sm:px-6">
+          <h2 class="font-serif text-3xl font-bold sm:text-4xl">{sec.heading}</h2>
+          {sec.intro && <p class="mt-3 max-w-3xl text-base leading-relaxed text-ink/75">{sec.intro}</p>}
+          <div class="mt-8 grid gap-px border border-ink bg-ink/15 sm:grid-cols-2">
+            {sec.points.map((pt, j) => (
+              <div
+                class={`bg-card p-5 ${
+                  sec.points.length % 2 === 1 && j === sec.points.length - 1 ? 'sm:col-span-2' : ''
+                }`}
+              >
+                <h3 class="font-mono text-xs font-bold uppercase tracking-wide">{pt.title}</h3>
+                <p class="mt-2 text-sm leading-relaxed text-ink/75">{pt.body}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+    ))
+  }
+
+  <!-- HOW IT WORKS -->
+  <section class="border-b border-ink">
+    <div class="mx-auto max-w-6xl px-4 py-14 sm:px-6">
+      <h2 class="font-serif text-3xl font-bold sm:text-4xl">How to get started</h2>
+      <ol class="mt-8 grid gap-px border border-ink bg-ink/15 sm:grid-cols-2 lg:grid-cols-4">
+        {
+          s.steps.map((st, i) => (
+            <li class="bg-card p-5">
+              <p class="font-mono text-xs font-bold text-money">{String(i + 1).padStart(2, '0')}</p>
+              <p class="mt-2 font-mono text-xs font-bold uppercase tracking-wide">{st.t}</p>
+              <p class="mt-2 text-sm leading-relaxed text-ink/75">{st.d}</p>
+            </li>
+          ))
+        }
+      </ol>
+    </div>
+  </section>
+
+  <!-- FAQ (mirrors the FAQPage structured data exactly) -->
+  <section class="border-b border-ink bg-card">
+    <div class="mx-auto max-w-3xl px-4 py-14 sm:px-6">
+      <h2 class="font-serif text-3xl font-bold sm:text-4xl">Frequently asked questions</h2>
+      <div class="mt-6 divide-y divide-ink/20 border-y border-ink/20">
+        {
+          s.faqs.map((f) => (
+            <details class="group py-4">
+              <summary class="cursor-pointer list-none font-mono text-sm font-bold">
+                {f.q}
+              </summary>
+              <p class="mt-3 text-sm leading-relaxed text-ink/75">{f.a}</p>
+            </details>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  <!-- RELATED + CTA -->
+  <section class="border-b border-ink">
+    <div class="mx-auto max-w-6xl px-4 py-14 sm:px-6">
+      <h2 class="font-serif text-2xl font-bold sm:text-3xl">Also in WIFI.OS</h2>
+      <ul class="mt-6 grid gap-px border border-ink bg-ink/15 sm:grid-cols-3">
+        {
+          related.map((r) => (
+            <li class="bg-card">
+              <a href={`/${r.slug}/`} class="block p-5 transition hover:bg-hover">
+                <span class="font-mono text-xs font-bold uppercase tracking-wide">{r.label} →</span>
+                <span class="mt-2 block text-sm leading-relaxed text-ink/70">{r.description}</span>
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+      <p class="mt-8 text-sm text-ink/70">
+        See every capability on the <a href="/features/" class="font-bold underline underline-offset-2">features page</a>,
+        or read the <a href="https://docs.wifios.co.ke/" class="font-bold underline underline-offset-2">WIFI.OS documentation</a>.
+      </p>
+    </div>
+  </section>
+</Base>

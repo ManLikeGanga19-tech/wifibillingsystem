@@ -1,5 +1,6 @@
 // @ts-check
 import react from '@astrojs/react';
+import sitemap from '@astrojs/sitemap';
 import tailwind from '@tailwindcss/vite';
 import { defineConfig } from 'astro/config';
 
@@ -17,7 +18,24 @@ import { defineConfig } from 'astro/config';
  */
 export default defineConfig({
   site: 'https://wifios.co.ke',
-  integrations: [react()],
+  // Every URL ends in a slash — the canonical form the static server redirects to.
+  trailingSlash: 'always',
+  integrations: [
+    react(),
+    // sitemap-index.xml + sitemap-0.xml at build time. Utility pages that carry noindex are
+    // left out: a sitemap listing a noindex URL is a contradiction Search Console flags.
+    sitemap({
+      filter: (page) => !/\/(find-console|404)\/?$/.test(page),
+      changefreq: 'weekly',
+      lastmod: new Date(),
+      serialize(item) {
+        const path = new URL(item.url).pathname;
+        item.priority = path === '/' ? 1.0 : /^\/(pricing|features)\/$/.test(path) ? 0.9 : 0.8;
+        if (/^\/(privacy|terms)\/$/.test(path)) item.priority = 0.3;
+        return item;
+      },
+    }),
+  ],
   vite: {
     plugins: [tailwind()],
     server: {
