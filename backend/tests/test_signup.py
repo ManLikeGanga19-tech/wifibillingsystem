@@ -419,3 +419,37 @@ def test_own_abandoned_draft_does_not_hold_the_slug_against_you():
     second.post(VERIFY, {"code": code_from_email()}, format="json")
     r = second.post(COMPANY, {"company_name": "Jay Net", "slug": "jaynet"}, format="json")
     assert r.status_code == 200, r.json()
+
+
+FIND = "/api/v1/signup/find-console/"
+
+
+def test_find_console_emails_platform_staff_their_platform_link():
+    """The platform owner has no ISP of his own; he used to be treated as 'unknown' and
+    got no email at all (prod, 2026-11-16)."""
+    from apps.accounts.models import Role
+
+    UserFactory(operator=None, email="owner@example.co.ke", role=Role.PLATFORM_OWNER,
+                is_staff=True)
+    mail.outbox.clear()
+    r = APIClient().post(FIND, {"email": "Owner@Example.co.ke"}, format="json")
+    assert r.status_code == 200
+    assert len(mail.outbox) == 1
+    assert "https://admin.wifios.co.ke" in mail.outbox[0].body
+
+
+def test_find_console_emails_an_isp_owner_their_subdomain():
+    op = OperatorFactory(slug="homelink", name="Homelink")
+    UserFactory(operator=op, email="hl@example.co.ke")
+    mail.outbox.clear()
+    APIClient().post(FIND, {"email": "hl@example.co.ke"}, format="json")
+    assert len(mail.outbox) == 1
+    assert "https://homelink.wifios.co.ke" in mail.outbox[0].body
+    assert "admin.wifios.co.ke" not in mail.outbox[0].body
+
+
+def test_find_console_unknown_address_same_answer_no_mail():
+    mail.outbox.clear()
+    r = APIClient().post(FIND, {"email": "nobody@example.co.ke"}, format="json")
+    assert r.status_code == 200
+    assert mail.outbox == []
