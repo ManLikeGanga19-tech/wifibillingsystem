@@ -1,0 +1,7 @@
+[Unit]
+Description=Watch ShuleHQ Caddyfile; trigger WIFI.OS guard on change
+[Path]
+PathModified=/opt/shulehq/Caddyfile
+Unit=wifios-edge-guard.service
+[Install]
+WantedBy=multi-user.target

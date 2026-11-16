@@ -1,0 +1,9 @@
+[Unit]
+Description=WIFI.OS WireGuard hub sync every 30 seconds
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=30
+AccuracySec=5s
+Unit=wifios-wg-hub-sync.service
+[Install]
+WantedBy=timers.target

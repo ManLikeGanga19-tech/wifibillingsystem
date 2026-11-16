@@ -99,8 +99,9 @@ class SpeedDiagnostics:
     # Is the router-wide TCP-MSS clamp present? A missing clamp is the classic PPPoE
     # 'pages half-load / HTTPS crawls' fault. None = could not read it.
     mss_clamp_present: bool | None = None
-    # How many /queue/simple exist — a sanity check for double-limiting (a client capped by
-    # BOTH a PPPoE profile and a leftover simple queue). None = could not read it.
+    # How many STATIC /queue/simple exist (dynamic per-PPPoE-session queues excluded) — a
+    # sanity check for double-limiting (a client capped by BOTH a PPPoE profile and a
+    # leftover simple queue). None = could not read it.
     simple_queue_count: int | None = None
     pppoe_active_count: int | None = None
     # Busiest interfaces right now — the WAN uplink shows here when it is saturated.
