@@ -22,7 +22,10 @@ concurrency:
   # A new push supersedes the old run — nobody needs CI results for a commit that has
   # already been replaced.
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # PRs only. On main a run ends in a DEPLOY, and cancelling it mid-deploy (which happened
+  # 2026-11-16: merging #50 killed #49's deploy job halfway) can leave the box half-rolled.
+  # Pushes to main queue behind each other instead.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   backend:
