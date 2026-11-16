@@ -280,3 +280,9 @@ jobs:
           $C restart caddy
           $C ps --format '{{.Name}} {{.State}}'
           REMOTE
+
+      # From the INTERNET, not the box: every public host, plus a brand-new random ISP
+      # subdomain with full certificate verification. A deploy that leaves the next ISP
+      # unreachable fails here, red, instead of being found by a customer.
+      - name: Public smoke test (incl. a brand-new tenant subdomain)
+        run: bash deploy/smoke-public.sh

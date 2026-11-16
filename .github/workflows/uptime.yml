@@ -1,0 +1,22 @@
+name: Uptime
+
+# The same public smoke test as the post-deploy step, every 30 minutes — because the
+# things that break us are often NOT our deploys (2026-11-17: the shared edge on the box
+# had no certificate for new ISP subdomains for six weeks). A failed scheduled run emails
+# the repo owner via GitHub's Actions notifications.
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  public:
+    name: Public endpoints + new-tenant TLS
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash deploy/smoke-public.sh
