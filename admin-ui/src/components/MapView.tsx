@@ -1,4 +1,4 @@
-import { createElement, useEffect, useRef, useState, type ComponentType } from 'react';
+import { createElement, useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { maplibregl } from '../utils/maplibre';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -14,6 +14,7 @@ import { navLinks } from '../utils/nav';
 import MapPicker from './MapPicker';
 import MapSearch from './MapSearch';
 import { toast } from './ui';
+import { useVisibleInterval } from '../utils/useRefresh';
 
 type MLMap = maplibregl.Map;
 type StyleSpecification = maplibregl.StyleSpecification;
@@ -317,16 +318,15 @@ export default function MapView(
     api.map.points().then(setData).catch(() => setError('Could not load the map data.'));
   }, []);
 
-  // Dispatchers (fleet.view) poll the live technician fleet. Silent — a failed poll never
-  // disturbs the map. Every 20s so dots track movement without hammering the server.
-  useEffect(() => {
-    if (!canViewFleet) return;
-    let alive = true;
-    const load = () => api.fleet.list().then((f) => { if (alive) setFleet(f); }).catch(() => {});
-    load();
-    const id = window.setInterval(load, 20_000);
-    return () => { alive = false; window.clearInterval(id); };
-  }, [canViewFleet]);
+  // Dispatchers (fleet.view) watch the live technician fleet — moving dots ARE the feature,
+  // so this is one of the few timers left. It only ticks while the tab is visible (a hidden
+  // tab makes no requests) and a failed fetch never disturbs the map.
+  const loadFleet = useCallback(
+    () => { api.fleet.list().then(setFleet).catch(() => {}); },
+    [],
+  );
+  useEffect(() => { if (canViewFleet) loadFleet(); }, [canViewFleet, loadFleet]);
+  useVisibleInterval(loadFleet, 20_000, canViewFleet);
 
   // Create the map ONCE, decoupled from data. Keying this on [] (not [data]) is what makes it
   // StrictMode-safe: the fast local data fetch can otherwise resolve mid-probe and race the

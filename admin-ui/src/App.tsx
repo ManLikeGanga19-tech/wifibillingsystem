@@ -69,6 +69,7 @@ import FibrePlantView from './components/FibrePlantView';
 import LocationSharing from './components/LocationSharing';
 import ForcedPasswordChange from './components/ForcedPasswordChange';
 import BrandMark from './components/BrandMark';
+import { useRefreshOnFocus } from './utils/useRefresh';
 
 // ---- navigation model -------------------------------------------------------
 
@@ -387,9 +388,9 @@ export default function App() {
     loadNavCounts();
     api.campaigns.list().then((r) => setCampaigns(r.results.map(campaignToUi).reverse())).catch(() => {});
     api.subscribers.list().then((r) => setLiveSubscribers(r.results.map(subscriberToUi))).catch(() => {});
-    const t = window.setInterval(loadNavCounts, 30_000);
-    return () => window.clearInterval(t);
   }, [hasTenant, loadPlans, loadNavCounts]);
+  // Badges refresh when you return to the tab (and on tab switches below) — no timer.
+  useRefreshOnFocus(loadNavCounts, hasTenant);
 
   // Refresh badges when switching tabs — cheap, and keeps counts honest after actions
   useEffect(() => {

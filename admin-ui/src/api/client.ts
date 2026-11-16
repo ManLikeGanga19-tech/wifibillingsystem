@@ -166,6 +166,7 @@ export function onReconnect(cb: () => void): () => void {
 }
 
 const TRANSIENT_STATUS = new Set([502, 503, 504]);
+const MAX_GET_RETRIES = 2;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 let connectionDown = false;
@@ -209,18 +210,20 @@ async function request<T>(path: string, init?: RequestInit, retried = false): Pr
       // connectivity problem — rethrow it quietly so it never trips the "Reconnecting…" banner
       // or the retry loop. The caller recognises it by err.name === 'AbortError'.
       if ((err as { name?: string })?.name === 'AbortError' || init?.signal?.aborted) throw err;
-      // Network-level failure — the server is unreachable (mid-deploy, blip). Retry GETs a
-      // few times so a brief outage is invisible; writes fail fast so we never double-submit.
-      if (isGet && attempt < 4) {
+      // Network-level failure. Retry a GET twice, quickly (0.4s, 0.8s), then say so — the
+      // edge proxy already holds requests across a deploy, so a long client-side backoff
+      // only turned a real failure into ~6s of silent waiting. Writes fail fast (never
+      // double-submit).
+      if (isGet && attempt < MAX_GET_RETRIES) {
         markConnection(true);
-        await sleep(400 * 2 ** attempt); // 0.4s, 0.8s, 1.6s, 3.2s
+        await sleep(400 * 2 ** attempt);
         continue;
       }
       markConnection(true);
       throw new ApiError(0, { detail: 'Could not reach the server. Reconnecting…' });
     }
     // A gateway error means "not ready yet" (e.g. a container just restarting) — retry GETs.
-    if (isGet && TRANSIENT_STATUS.has(resp.status) && attempt < 4) {
+    if (isGet && TRANSIENT_STATUS.has(resp.status) && attempt < MAX_GET_RETRIES) {
       markConnection(true);
       await sleep(400 * 2 ** attempt);
       continue;

@@ -5,6 +5,7 @@ import {
 import { api, ApiTransaction, PaymentSearchResult } from '../api/client';
 import { FilterChips, toast } from './ui';
 import DataTable, { type Column } from './DataTable';
+import { useRefreshOnFocus } from '../utils/useRefresh';
 
 const fmt = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -39,12 +40,11 @@ export default function TransactionsView() {
 
   const loadQueue = () => api.transactions.unconnected().then((r) => setUnconnected(r.results)).catch(() => {});
 
-  // Refresh the stuck queue + the table every 10 seconds.
+  // The stuck queue + the table load once, then refresh when you come back to the tab.
   useEffect(() => {
     loadQueue();
-    const t = window.setInterval(() => { loadQueue(); reload(); }, 10_000);
-    return () => window.clearInterval(t);
   }, []);
+  useRefreshOnFocus(() => { loadQueue(); reload(); });
 
   useEffect(() => {
     const q = search.trim();
@@ -153,7 +153,7 @@ export default function TransactionsView() {
             <span>M-Pesa Transactions</span>
           </h2>
           <p className="text-xs font-mono text-[#141414]/70 mt-0.5">
-            Live payment feed straight from the Daraja gateway. Refreshes every 10 seconds.
+            Payment feed straight from the Daraja gateway. Updates when you open this tab.
           </p>
         </div>
         <button

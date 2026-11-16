@@ -12,6 +12,7 @@ import {
   EyeOff,
 } from 'lucide-react';
 import { api, DashboardStats, SessionExpiredError, onReconnect } from '../api/client';
+import { useRefreshOnFocus } from '../utils/useRefresh';
 
 /* Chart palette (validated with the dataviz color checks):
  * single-series marks: #228B22 (green) · categorical pair: M-Pesa #228B22 / Voucher #2563EB
@@ -49,13 +50,10 @@ export default function LiveDashboard({ onNavigate }: { onNavigate: (tab: string
 
   useEffect(() => {
     load();
-    const t = window.setInterval(load, 30_000);
     const unsub = onReconnect(load); // API came back after a blip → reload at once
-    return () => {
-      window.clearInterval(t);
-      unsub();
-    };
+    return () => unsub();
   }, [load]);
+  useRefreshOnFocus(load); // fresh when you come back to the tab — no background polling
 
   if (!stats && !error)
     return (
@@ -96,7 +94,7 @@ export default function LiveDashboard({ onNavigate }: { onNavigate: (tab: string
             <span>Business Overview</span>
           </h2>
           <p className="text-xs font-mono text-[#141414]/70 mt-0.5">
-            Live revenue, sessions and network health. Auto-refreshes every 30 seconds.
+            Live revenue, sessions and network health. Updates when you open this tab, or press Refresh.
           </p>
         </div>
         <div className="flex items-center gap-2">
