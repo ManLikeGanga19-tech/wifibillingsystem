@@ -44,13 +44,13 @@ export const MEDIA: Record<string, MediaSlot> = {
   hero: {
     id: 'hero',
     kind: 'shot',
-    file: 'hero-illustration.svg',
-    aspect: '16/10',
-    caption: 'Customers pay by M-Pesa; every shilling lands attributed in your ledger.',
+    file: 'hero-rooftop.webp',
+    aspect: '16/9',
+    caption: 'A technician bolting a sector antenna to a rooftop mast above a Nairobi estate.',
     brief:
-      'Brand illustration (SVG): a rooftop router beams signal over a Nairobi ' +
-      'skyline, a customer pays by M-Pesa, and the shillings flow into a ledger — ' +
-      'each sorted into its own row. Palette: ink / paper / one green accent.',
+      'Documentary-style photo, not an illustration: a WISP technician on a real ' +
+      'Kenyan rooftop (water tanks, mabati, sector antenna on a galvanised pole), ' +
+      'late-afternoon light, muted palette. No glow, no floating UI, no text.',
   },
   payments: {
     id: 'payments',

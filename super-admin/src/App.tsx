@@ -18,6 +18,7 @@ import { keepSessionFresh } from './api/auth';
 import { useHashRoute } from './utils/useHashRoute';
 import { ToastHost } from './components/ui';
 import LoginView from './components/LoginView';
+import BrandMark from './components/BrandMark';
 import CommandCenter from './views/CommandCenter';
 import FinanceView from './views/FinanceView';
 import GrowthView from './views/GrowthView';
@@ -159,7 +160,7 @@ export default function App() {
       >
         <div className="p-4 h-14 border-b border-[#141414] flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <div className="w-3.5 h-3.5 bg-[#141414] rotate-45 shrink-0" />
+            <BrandMark size={16} className="text-[#141414] shrink-0" />
             <div className="leading-none">
               <span className="font-bold tracking-tighter text-lg uppercase font-mono">
                 WIFI.OS
