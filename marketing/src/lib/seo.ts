@@ -157,6 +157,30 @@ export function webPage(opts: { path: string; title: string; description: string
   };
 }
 
+/** A guide (src/lib/guides.ts). Authored and published by the organization; no invented
+ *  ratings or authors. */
+export function article(opts: {
+  path: string;
+  headline: string;
+  description: string;
+  published: string;
+  updated: string;
+}): Json {
+  return {
+    '@type': 'Article',
+    '@id': `${SITE}${opts.path}#article`,
+    headline: opts.headline,
+    description: opts.description,
+    datePublished: opts.published,
+    dateModified: opts.updated,
+    author: { '@id': ORG_ID },
+    publisher: { '@id': ORG_ID },
+    mainEntityOfPage: { '@id': `${SITE}${opts.path}#webpage` },
+    image: `${SITE}/og.png`,
+    inLanguage: 'en-KE',
+  };
+}
+
 /** One @graph per page: the site-wide entities plus whatever the page adds. */
 export function graph(...nodes: Json[]): string {
   return JSON.stringify({

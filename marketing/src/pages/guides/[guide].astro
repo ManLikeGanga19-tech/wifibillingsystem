@@ -1,0 +1,196 @@
+---
+import Base from '../../layouts/Base.astro';
+import { article, faqPage } from '../../lib/seo';
+import { GUIDES, type Block, type Guide } from '../../lib/guides';
+import { solutionBySlug, type Solution } from '../../lib/solutions';
+
+/** One long-form guide per entry in src/lib/guides.ts. Statically generated. */
+export function getStaticPaths() {
+  return GUIDES.map((g) => ({ params: { guide: g.slug }, props: { g } }));
+}
+
+const { g } = Astro.props as { g: Guide };
+const path = `/guides/${g.slug}/`;
+const related = g.related.map(solutionBySlug).filter(Boolean) as Solution[];
+const others = GUIDES.filter((o) => o.slug !== g.slug);
+const fmt = (iso: string) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-KE', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+
+type Table = { head: string[]; rows: string[][] };
+const isP = (b: Block): b is { p: string } => 'p' in b;
+const isH3 = (b: Block): b is { h3: string } => 'h3' in b;
+const isNote = (b: Block): b is { note: string } => 'note' in b;
+const isTable = (b: Block): b is { table: Table } => 'table' in b;
+const isList = (b: Block): b is { list: string[] } => 'list' in b;
+---
+
+<Base
+  title={g.title}
+  description={g.description}
+  crumbs={[
+    { name: 'Guides', path: '/guides/' },
+    { name: g.label, path },
+  ]}
+  schema={[
+    article({
+      path,
+      headline: g.h1,
+      description: g.description,
+      published: g.published,
+      updated: g.updated,
+    }),
+    faqPage(g.faqs),
+  ]}
+>
+  <article>
+    <header class="border-b border-ink">
+      <div class="mx-auto max-w-3xl px-4 py-12 sm:px-6 sm:py-16">
+        <nav aria-label="Breadcrumb" class="font-mono text-[10px] uppercase tracking-widest text-ink/50">
+          <a href="/" class="hover:text-ink">Home</a>
+          <span aria-hidden="true"> / </span>
+          <a href="/guides/" class="hover:text-ink">Guides</a>
+          <span aria-hidden="true"> / </span>
+          <span aria-current="page">{g.label}</span>
+        </nav>
+        <p class="mt-4 font-mono text-[10px] font-bold uppercase tracking-widest text-money">{g.eyebrow}</p>
+        <h1 class="mt-2 font-serif text-4xl leading-tight font-bold sm:text-5xl">{g.h1}</h1>
+        <p class="mt-3 font-mono text-[11px] text-ink/55">
+          By Danamo Tech · Updated <time datetime={g.updated}>{fmt(g.updated)}</time> · {g.readMinutes} min read
+        </p>
+        <p class="mt-5 text-base leading-relaxed text-ink/80 sm:text-lg">{g.lede}</p>
+      </div>
+    </header>
+
+    <div class="mx-auto max-w-3xl px-4 sm:px-6">
+      <nav aria-label="Contents" class="my-10 border border-ink bg-card p-5">
+        <p class="font-mono text-[10px] font-bold uppercase tracking-widest text-ink/50">In this guide</p>
+        <ol class="mt-3 space-y-1.5 text-sm">
+          {
+            g.sections.map((s) => (
+              <li>
+                <a href={`#${s.id}`} class="underline-offset-2 hover:underline">
+                  {s.heading}
+                </a>
+              </li>
+            ))
+          }
+        </ol>
+      </nav>
+
+      {
+        g.sections.map((s) => (
+          <section id={s.id} class="scroll-mt-20 pb-6">
+            <h2 class="mt-6 font-serif text-2xl font-bold sm:text-3xl">{s.heading}</h2>
+            {s.blocks.map((b) =>
+              isP(b) ? (
+                <p class="mt-4 text-base leading-relaxed text-ink/80">{b.p}</p>
+              ) : isH3(b) ? (
+                <h3 class="mt-6 font-mono text-sm font-bold uppercase tracking-wide">{b.h3}</h3>
+              ) : isNote(b) ? (
+                <p class="mt-5 border-l-4 border-money bg-card p-4 text-sm leading-relaxed text-ink/80">{b.note}</p>
+              ) : isTable(b) ? (
+                <div class="mt-5 overflow-x-auto">
+                  <table class="w-full border border-ink text-left text-sm">
+                    <thead class="bg-card font-mono text-[11px] uppercase">
+                      <tr>
+                        {b.table.head.map((h) => (
+                          <th class="border-b border-ink p-3">{h}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {b.table.rows.map((r) => (
+                        <tr class="border-b border-ink/15">
+                          {r.map((c) => (
+                            <td class="p-3 align-top">{c}</td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : isList(b) ? (
+                <ul class="mt-4 space-y-2.5 text-base leading-relaxed text-ink/80">
+                  {b.list.map((item) => (
+                    <li class="flex gap-3">
+                      <span aria-hidden="true" class="mt-2.5 h-1.5 w-1.5 shrink-0 bg-money" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null,
+            )}
+          </section>
+        ))
+      }
+    </div>
+  </article>
+
+  <!-- FAQ (mirrors the FAQPage structured data exactly) -->
+  <section class="mt-8 border-y border-ink bg-card">
+    <div class="mx-auto max-w-3xl px-4 py-14 sm:px-6">
+      <h2 class="font-serif text-3xl font-bold">Frequently asked questions</h2>
+      <div class="mt-6 divide-y divide-ink/20 border-y border-ink/20">
+        {
+          g.faqs.map((f) => (
+            <details class="py-4">
+              <summary class="cursor-pointer list-none font-mono text-sm font-bold">{f.q}</summary>
+              <p class="mt-3 text-sm leading-relaxed text-ink/75">{f.a}</p>
+            </details>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  <!-- WHERE WIFI.OS FITS + MORE GUIDES -->
+  <section class="border-b border-ink">
+    <div class="mx-auto max-w-6xl px-4 py-14 sm:px-6">
+      <h2 class="font-serif text-2xl font-bold sm:text-3xl">Where WIFI.OS fits</h2>
+      <ul class="mt-6 grid gap-px border border-ink bg-ink/15 sm:grid-cols-3">
+        {
+          related.map((r) => (
+            <li class="bg-card">
+              <a href={`/${r.slug}/`} class="block p-5 transition hover:bg-hover">
+                <span class="font-mono text-xs font-bold uppercase tracking-wide">{r.label} →</span>
+                <span class="mt-2 block text-sm leading-relaxed text-ink/70">{r.description}</span>
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+      <h2 class="mt-12 font-serif text-2xl font-bold sm:text-3xl">More guides</h2>
+      <ul class="mt-6 grid gap-px border border-ink bg-ink/15 sm:grid-cols-2">
+        {
+          others.map((o) => (
+            <li class="bg-card">
+              <a href={`/guides/${o.slug}/`} class="block p-5 transition hover:bg-hover">
+                <span class="font-mono text-xs font-bold uppercase tracking-wide">{o.label} →</span>
+                <span class="mt-2 block text-sm leading-relaxed text-ink/70">{o.description}</span>
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+      <div class="mt-10 flex flex-wrap gap-3">
+        <a
+          href="/signup/"
+          class="inline-flex items-center gap-2 border border-money bg-money px-5 py-3 font-mono text-xs font-bold uppercase text-white transition hover:opacity-85"
+        >
+          Start free — no card
+        </a>
+        <a
+          href="/pricing/"
+          class="inline-flex items-center gap-2 border border-ink bg-card px-5 py-3 font-mono text-xs font-bold uppercase transition hover:bg-hover"
+        >
+          See pricing
+        </a>
+      </div>
+    </div>
+  </section>
+</Base>
