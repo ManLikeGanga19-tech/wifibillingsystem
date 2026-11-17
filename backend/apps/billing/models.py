@@ -112,6 +112,10 @@ class LedgerEntry(OperatorOwnedModel):
 class Payout(OperatorOwnedModel):
     class Status(models.TextChoices):
         REQUESTED = "requested", "Requested"
+        # Handed to Safaricom (B2C/B2B) and waiting for its answer. Money MAY have left:
+        # nothing is ever re-sent automatically from here, only a human with the statement
+        # in front of them moves it back to the queue.
+        SENDING = "sending", "Sending"
         PAID = "paid", "Paid"
         REJECTED = "rejected", "Rejected"
 
@@ -160,6 +164,20 @@ class Payout(OperatorOwnedModel):
     # Estimated payout cost the platform bears (M-Pesa B2C band / bank transfer).
     platform_cost = models.DecimalField(max_digits=8, decimal_places=2, default=0)
 
+    # --- automatic sending (Daraja B2C / B2B). See billing.payout_dispatch. -------------
+    # OUR id for the send (Daraja's OriginatorConversationID). The result callback is
+    # matched on it, so an answer can only ever settle the send it belongs to.
+    dispatch_id = models.CharField(max_length=64, blank=True, db_index=True)
+    conversation_id = models.CharField(max_length=100, blank=True)
+    dispatched_at = models.DateTimeField(null=True, blank=True)
+    # null with a dispatched_at = sent automatically; a user = the owner pressed Send.
+    dispatched_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    dispatch_attempts = models.PositiveSmallIntegerField(default=0)
+    dispatch_error = models.CharField(max_length=255, blank=True)
+
     class Meta:
         ordering = ["-created_at"]
         constraints = [
@@ -176,6 +194,11 @@ class Payout(OperatorOwnedModel):
         return f"{self.operator.slug} payout KSh {self.amount} [{self.status}]"
 
     @property
+    def is_open(self) -> bool:
+        """Still ours to settle: waiting in the queue, or handed to Safaricom."""
+        return self.status in (self.Status.REQUESTED, self.Status.SENDING)
+
+    @property
     def net_amount(self) -> Decimal:
         """What actually reaches the ISP: the requested amount MINUS the transfer cost the ISP
         bears. The wallet is debited the full `amount`; the cost is remitted to the rail
@@ -190,6 +213,31 @@ class Payout(OperatorOwnedModel):
             acct = f" acct {self.paybill_account}" if self.paybill_account else ""
             return f"Paybill {self.paybill}{acct}"
         return self.phone
+
+
+class PayoutAutomation(models.Model):
+    """The platform owner's switches for automatic payouts. One row (pk=1).
+
+    OFF by default: turning it on is a deliberate, audited, second-factor act. The env
+    only says whether the Daraja initiator exists; WHETHER money moves without a click is
+    the owner's call, changeable from Platform Control without touching the server."""
+
+    auto_send = models.BooleanField(default=False)
+    #: A single payout above this waits for the owner to press Send.
+    max_auto_amount = models.DecimalField(max_digits=12, decimal_places=2, default=20000)
+    #: Total sent automatically per day (Nairobi time) before everything waits for a click.
+    #: The backstop against a bug or a compromised ISP account draining the float.
+    daily_auto_limit = models.DecimalField(max_digits=12, decimal_places=2, default=200000)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    @classmethod
+    def current(cls) -> "PayoutAutomation":
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
 
 
 class PlatformLedgerEntry(OperatorOwnedModel):

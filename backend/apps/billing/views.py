@@ -1,7 +1,13 @@
+import json
+import logging
 from decimal import Decimal, InvalidOperation
 
 from django.db.models import Sum
+from django.http import Http404, JsonResponse
 from django.utils import timezone
+from django.utils.decorators import method_decorator
+from django.views import View
+from django.views.decorators.csrf import csrf_exempt
 from drf_spectacular.utils import extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
@@ -26,7 +32,12 @@ from apps.core.tenancy import acting_tenant
 from apps.core.viewsets import TenantReadOnlyViewSet
 
 from .models import LedgerEntry, Payout
-from .serializers import LedgerEntrySerializer, PayoutSerializer, WithdrawSerializer
+from .serializers import (
+    LedgerEntrySerializer,
+    PayoutSerializer,
+    PlatformPayoutSerializer,
+    WithdrawSerializer,
+)
 from .services import (
     MINIMUM_PAYOUT,
     PayoutReferenceError,
@@ -37,6 +48,9 @@ from .services import (
     request_payout,
     wallet_balance,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 @extend_schema(responses=OBJECT_RESPONSE, summary="This ISP wallet balance")
@@ -181,10 +195,11 @@ class MyPayoutsViewSet(TenantReadOnlyViewSet):
 
 
 class PlatformPayoutViewSet(viewsets.ReadOnlyModelViewSet):
-    """The platform payout queue: pay via M-Pesa manually, then record it here.
-    Platform staff may view; only the platform owner may pay or reject."""
+    """The platform payout queue. M-Pesa/paybill payouts can be sent through Daraja (Send,
+    or automatically when switched on); anything else is paid by hand and recorded here.
+    Platform staff may view; only the platform owner may send, pay or reject."""
 
-    serializer_class = PayoutSerializer
+    serializer_class = PlatformPayoutSerializer
     search_fields = ["mpesa_reference", "phone", "operator__slug", "operator__name"]
     ordering_fields = ["created_at", "amount", "status"]
     filterset_fields = ["status", "method", "operator"]
@@ -215,7 +230,48 @@ class PlatformPayoutViewSet(viewsets.ReadOnlyModelViewSet):
             return Response({"mpesa_reference": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         except WalletError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
-        return Response(PayoutSerializer(payout).data)
+        return Response(PlatformPayoutSerializer(payout).data)
+
+    def handle_exception(self, exc):
+        if isinstance(exc, MfaRequired):
+            return Response(
+                {"detail": str(exc), "mfa_required": True,
+                 "enrolled": mfa.is_enrolled(self.request.user)},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        if isinstance(exc, MfaError):
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return super().handle_exception(exc)
+
+    @extend_schema(request=OBJECT_RESPONSE, responses=PlatformPayoutSerializer,
+                   summary="Send a payout through M-Pesa now")
+    @action(detail=True, methods=["post"])
+    def send(self, request, pk=None):
+        """Money leaves our account: the owner's second factor, every time."""
+        from .payout_dispatch import send_payout
+
+        payout = self.get_object()
+        mfa.require(request.user, str(request.data.get("mfa_code", "")))
+        try:
+            payout = send_payout(payout.pk, by=request.user)
+        except WalletError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
+        return Response(PlatformPayoutSerializer(payout).data)
+
+    @extend_schema(request=OBJECT_RESPONSE, responses=PlatformPayoutSerializer,
+                   summary="A send that never left: back to the queue")
+    @action(detail=True, methods=["post"])
+    def return_to_queue(self, request, pk=None):
+        from .payout_dispatch import return_to_queue
+
+        try:
+            payout = return_to_queue(
+                self.get_object(), by=request.user,
+                note=str(request.data.get("note", "")).strip(),
+            )
+        except WalletError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
+        return Response(PlatformPayoutSerializer(payout).data)
 
     @action(detail=True, methods=["post"])
     def reject(self, request, pk=None):
@@ -224,4 +280,102 @@ class PlatformPayoutViewSet(viewsets.ReadOnlyModelViewSet):
             payout = reject_payout(self.get_object(), by=request.user, note=note)
         except WalletError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
-        return Response(PayoutSerializer(payout).data)
+        return Response(PlatformPayoutSerializer(payout).data)
+
+
+class PayoutAutomationView(APIView):
+    """Platform Control > Finance > Payouts: the automatic-payout switch and its limits,
+    plus whether the server can send at all. Staff read; the owner changes it with their
+    second factor (it decides whether money leaves without a click)."""
+
+    def get_permissions(self):
+        if self.request.method == "GET":
+            return [IsPlatformStaff()]
+        return [IsPlatformOwner()]
+
+    def _body(self):
+        from .models import PayoutAutomation
+        from .payout_dispatch import auto_sent_today, b2c_configured
+
+        a = PayoutAutomation.current()
+        return {
+            "auto_send": a.auto_send,
+            "max_auto_amount": str(a.max_auto_amount),
+            "daily_auto_limit": str(a.daily_auto_limit),
+            "sent_automatically_today": str(auto_sent_today()),
+            "configured": b2c_configured(),
+            "sending": Payout.objects.filter(status=Payout.Status.SENDING).count(),
+            "updated_at": a.updated_at,
+        }
+
+    @extend_schema(responses=OBJECT_RESPONSE, summary="Automatic payout settings")
+    def get(self, request):
+        return Response(self._body())
+
+    @extend_schema(request=OBJECT_RESPONSE, responses=OBJECT_RESPONSE,
+                   summary="Change automatic payout settings")
+    def patch(self, request):
+        from apps.core.services import audit
+
+        from .models import PayoutAutomation
+
+        try:
+            mfa.require(request.user, str(request.data.get("mfa_code", "")))
+        except MfaRequired as exc:
+            return Response({"detail": str(exc), "mfa_required": True,
+                             "enrolled": mfa.is_enrolled(request.user)},
+                            status=status.HTTP_403_FORBIDDEN)
+        except MfaError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        a = PayoutAutomation.current()
+        before = {"auto_send": a.auto_send, "max": str(a.max_auto_amount),
+                  "daily": str(a.daily_auto_limit)}
+        if "auto_send" in request.data:
+            a.auto_send = str(request.data["auto_send"]).lower() in ("true", "1")
+        for key in ("max_auto_amount", "daily_auto_limit"):
+            if key in request.data:
+                try:
+                    v = Decimal(str(request.data[key])).quantize(Decimal("0.01"))
+                except (InvalidOperation, TypeError):
+                    return Response({key: "Enter an amount."}, status=status.HTTP_400_BAD_REQUEST)
+                if v < 0 or v > Decimal("10000000"):
+                    return Response({key: "Out of range."}, status=status.HTTP_400_BAD_REQUEST)
+                setattr(a, key, v)
+        a.updated_by = request.user
+        a.save()
+        audit("payout_automation_changed", actor=request.user, before=before,
+              after={"auto_send": a.auto_send, "max": str(a.max_auto_amount),
+                     "daily": str(a.daily_auto_limit)})
+        return Response(self._body())
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class PayoutResultView(View):
+    """Daraja's answer to a B2C/B2B payout. Token-protected like every Daraja callback, and
+    it can only settle the exact send it names; always 200 so Daraja doesn't retry-storm."""
+
+    def post(self, request, token):
+        from apps.payments.views import _token_ok
+
+        from .payout_dispatch import apply_payout_result
+
+        if not _token_ok(token):
+            raise Http404
+        try:
+            apply_payout_result(json.loads(request.body.decode("utf-8")))
+        except Exception:
+            logger.exception("payout result crashed; payout stays sending")
+        return JsonResponse({"ResultCode": 0, "ResultDesc": "Accepted"})
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class PayoutTimeoutView(View):
+    """Daraja queued the payout too long. We do NOT know if it left: it stays sending."""
+
+    def post(self, request, token):
+        from apps.payments.views import _token_ok
+
+        if not _token_ok(token):
+            raise Http404
+        logger.warning("payout queue timeout from Daraja; payout stays sending")
+        return JsonResponse({"ResultCode": 0, "ResultDesc": "Accepted"})

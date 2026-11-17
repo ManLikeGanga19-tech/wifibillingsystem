@@ -267,6 +267,12 @@ CELERY_BEAT_SCHEDULE = {
     },
     # An ISP watching a top-up spinner has already paid. Callbacks get dropped, so chase
     # them fast — this is the same lesson that fixed the hotspot payment bug.
+    # Automatic ISP payouts (only when the owner has switched them on; see
+    # billing.payout_dispatch). Never re-sends: a failed send waits for the owner.
+    "dispatch-eligible-payouts": {
+        "task": "apps.billing.tasks.dispatch_eligible_payouts",
+        "schedule": 300.0,
+    },
     "reconcile-pending-topups": {
         "task": "apps.billing.tasks.reconcile_pending_topups",
         "schedule": 30.0,
@@ -443,6 +449,8 @@ DARAJA_PASSKEY = os.getenv("DARAJA_PASSKEY", "")
 # C2B money is verified by the platform owner against the statement (Platform Control).
 DARAJA_INITIATOR_NAME = os.getenv("DARAJA_INITIATOR_NAME", "")
 DARAJA_SECURITY_CREDENTIAL = os.getenv("DARAJA_SECURITY_CREDENTIAL", "")
+# The shortcode payouts are SENT from (Safaricom's B2C/bulk shortcode). Empty = the paybill.
+DARAJA_B2C_SHORTCODE = os.getenv("DARAJA_B2C_SHORTCODE", "")
 # Public HTTPS base Safaricom can reach, e.g. https://billing.example.com
 DARAJA_CALLBACK_BASE_URL = os.getenv("DARAJA_CALLBACK_BASE_URL", "https://example.invalid")
 # Shared secret embedded in the callback path so random POSTs 404
