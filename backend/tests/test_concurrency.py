@@ -24,6 +24,8 @@ from apps.vouchers.models import Voucher
 
 from .factories import RouterFactory, TransactionFactory, VoucherFactory
 
+pytestmark = pytest.mark.usefixtures("provider_confirms_instantly")
+
 
 def _run_parallel(target, n):
     """Run target() in n threads; each thread closes its DB connections after."""

@@ -139,7 +139,9 @@ class C2BPayment(models.Model):
     verification_attempts = models.PositiveSmallIntegerField(default=0)
     verification_note = models.CharField(max_length=255, blank=True, default="")
     # The Transaction Status request in flight (Daraja answers asynchronously).
-    status_conversation_id = models.CharField(max_length=100, blank=True, default="", db_index=True)
+    status_conversation_id = models.CharField(
+        max_length=100, blank=True, default="", db_index=True
+    )
     status_requested_at = models.DateTimeField(null=True, blank=True)
     # Who keyed an off-system payment (null for real paybill traffic, which nobody keys).
     recorded_by = models.ForeignKey(

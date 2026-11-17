@@ -13,10 +13,9 @@ from .views import (
     C2BStatusResultView,
     C2BStatusTimeoutView,
     C2BValidationView,
-    HeldPaymentsView,
-    VerifyHeldPaymentView,
     DarajaCallbackView,
     DeviceStatusView,
+    HeldPaymentsView,
     PaymentSearchView,
     ResolveUnmatchedView,
     RetryProvisionView,
@@ -24,6 +23,7 @@ from .views import (
     TransactionStatusView,
     TransactionViewSet,
     UnmatchedPaymentsView,
+    VerifyHeldPaymentView,
 )
 
 router = SimpleRouter()

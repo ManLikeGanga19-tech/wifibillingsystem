@@ -20,6 +20,10 @@ M-Pesa takes the money even when the account number is mistyped. Those payments 
 
 Cash, M-Pesa to your own number, or a bank transfer can be recorded against a broadband client with **⋯ → Record payment**. It settles their bill and reconnects them like any other payment. See **[PPPoE](/pppoe/#cash-and-other-payments)**.
 
+### Money is confirmed before you can withdraw it
+
+A payment notification is enough to get your customer online straight away, but WIFI.OS also asks the payment provider itself (M-Pesa) to confirm every payment before that money becomes withdrawable. Until then your wallet shows it as **"being confirmed"**, usually for a few minutes. If the provider says a payment never happened, it is reversed and the customer's access is cut. This is what stops a forged notification from ever becoming money anyone can withdraw.
+
 ### Built-in safeguards
 
 - A customer is connected only after M-Pesa **confirms** the payment, and only for the amount actually paid.

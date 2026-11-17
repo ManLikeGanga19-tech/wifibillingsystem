@@ -27,7 +27,7 @@ from .factories import (
     mpesa_code,
 )
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("provider_confirms_instantly")]
 
 
 @pytest.fixture

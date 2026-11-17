@@ -28,7 +28,7 @@ from apps.billing.services import (
 
 from .factories import OperatorFactory, TransactionFactory, UserFactory
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("provider_confirms_instantly")]
 
 
 def owner_of(operator):

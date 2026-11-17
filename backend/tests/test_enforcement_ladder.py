@@ -16,7 +16,7 @@ from apps.billing.models import PlatformLedgerEntry
 
 from .factories import OperatorFactory
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("provider_confirms_instantly")]
 
 
 def owe(operator, amount):

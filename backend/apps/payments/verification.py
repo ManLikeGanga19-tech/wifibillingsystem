@@ -316,7 +316,9 @@ def sweep_unverified() -> dict:
         method=C2BPayment.Method.PAYBILL,
         status=C2BPayment.Status.MATCHED,
         verification_attempts__lt=MAX_VERIFY_ATTEMPTS,
-    ).exclude(status_requested_at__gt=now - timedelta(minutes=10)).values_list("pk", flat=True)[:100]
+    ).exclude(
+        status_requested_at__gt=now - timedelta(minutes=10)
+    ).values_list("pk", flat=True)[:100]
     for pk in c2b:
         result = request_c2b_verification(pk)
         if result == "unconfigured":

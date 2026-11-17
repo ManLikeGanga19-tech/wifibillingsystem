@@ -12,6 +12,17 @@ from .mpesa import MpesaDaraja, WifiosPaybill
 
 #: catalog id -> adapter. A gateway in the catalog but NOT here is one we show as
 #: "coming soon" rather than pretend to support.
+#:
+#: THE BAR FOR ADDING ONE (Kopo Kopo, Pesapal, Paystack, DPO, bank, ...), enforced by
+#: tests/test_gateway_conformance.py:
+#:   * charge()        starts a payment with the provider;
+#:   * parse_webhook() reads the provider's notification, after AUTHENTICATING it the way
+#:                     that provider signs them (or, like Daraja, via a secret URL);
+#:   * verify()        asks the provider ITSELF, with our own credentials, whether the
+#:                     payment completed and for how much. This is what releases held money
+#:                     (payments.verification), so a gateway that cannot verify can never
+#:                     take money, however good its webhook looks;
+#:   * settlement      matches the catalog (where the cash lands decides withdrawability).
 ADAPTERS: dict[str, type[PaymentGateway]] = {
     "wifios": WifiosPaybill,
     "mpesa": MpesaDaraja,
@@ -33,7 +44,11 @@ def get_gateway(operator, gateway_id: str = "") -> PaymentGateway:
     """The gateway this ISP's subscribers pay through."""
     gateway_id = gateway_id or active_gateway_id(operator)
     adapter = ADAPTERS.get(gateway_id)
-    if adapter is None:
+    entry = catalog.lookup(gateway_id)
+    # A gateway takes money only when it is BOTH implemented and marked available. Marking a
+    # catalog entry available is the deliberate "this gateway is accurate and verifiable"
+    # sign-off (see tests/test_gateway_conformance.py); an adapter alone is not enough.
+    if adapter is None or entry is None or not entry.available:
         raise GatewayError(f"{gateway_id} is not available yet.")
     return adapter(operator, credentials_for(operator, gateway_id))
 

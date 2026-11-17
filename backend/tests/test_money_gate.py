@@ -35,7 +35,7 @@ from .factories import (
     VoucherFactory,
 )
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("provider_confirms_instantly")]
 
 
 def pending_isp(**kw):

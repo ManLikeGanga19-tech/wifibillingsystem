@@ -25,7 +25,7 @@ from apps.core.settlement import SettlementError, set_settlement_account
 
 from .factories import OperatorFactory, TransactionFactory, UserFactory
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("provider_confirms_instantly")]
 
 
 def _fund(operator, amount="1000.00"):

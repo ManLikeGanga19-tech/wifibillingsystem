@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Link2, Scale, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
+import { Link2, Scale, ShieldCheck, TrendingDown, TrendingUp, Wallet } from 'lucide-react';
 import { api, ksh, num, type PnlRow } from '../api/client';
 import PayoutsPanel from './PayoutsPanel';
 import UnmatchedPanel from './UnmatchedPanel';
+import HeldPanel from './HeldPanel';
 import {
   Badge,
   Btn,
@@ -27,7 +28,7 @@ import { SERIES } from '../components/charts';
  * back against it. This is the only place that subtracts them per tenant.
  */
 export default function FinanceView({ onOpenTenant }: { onOpenTenant: (id: number) => void }) {
-  const [tab, setTab] = useState<'pnl' | 'payouts' | 'unmatched'>('pnl');
+  const [tab, setTab] = useState<'pnl' | 'payouts' | 'unmatched' | 'held'>('pnl');
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-1.5">
@@ -40,10 +41,14 @@ export default function FinanceView({ onOpenTenant }: { onOpenTenant: (id: numbe
         <Btn variant={tab === 'unmatched' ? 'dark' : 'outline'} onClick={() => setTab('unmatched')}>
           <Link2 className="h-3.5 w-3.5" /> Unmatched
         </Btn>
+        <Btn variant={tab === 'held' ? 'dark' : 'outline'} onClick={() => setTab('held')}>
+          <ShieldCheck className="h-3.5 w-3.5" /> Held
+        </Btn>
       </div>
       {tab === 'pnl' && <Pnl onOpenTenant={onOpenTenant} />}
       {tab === 'payouts' && <PayoutsPanel />}
       {tab === 'unmatched' && <UnmatchedPanel />}
+      {tab === 'held' && <HeldPanel />}
     </div>
   );
 }
