@@ -42,7 +42,7 @@ export default function PortalPreview({
   return (
     <div
       style={{ ...vars, background: 'var(--pt-bg)' }}
-      className="min-h-full flex flex-col items-center px-4 pt-9 pb-6"
+      className="min-h-full flex flex-col items-center px-4 pt-6 pb-6"
     >
       {/* header */}
       <div

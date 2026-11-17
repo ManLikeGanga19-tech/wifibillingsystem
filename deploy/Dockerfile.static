@@ -37,15 +37,24 @@ COPY --from=build /app/dist /srv
 #          utm_* tags survive) instead of serving the same page at two addresses.
 #
 # Both modes: Vite's /assets/* and Astro's /_astro/* filenames carry a content hash, so a
-# given URL never changes — cached for a year. Everything else revalidates, so a deploy is
-# never hidden behind a stale page. The API is NOT proxied here — the edge Caddy owns that.
+# given URL never changes — cached for a year. Images, video and fonts (/media/*, icons) are
+# cached for a week and refreshed in the background: they were `no-cache`, so every visit
+# re-checked every image and every deploy (new Last-Modified) re-downloaded all of them over
+# a slow link. Replace a media file under a NEW name (stk-push-v2.mp4) so nobody keeps the
+# old one for a week. Pages themselves still revalidate, so a deploy is never hidden.
+# The API is NOT proxied here — the edge Caddy owns that.
 COPY <<'SPA' /tmp/Caddyfile.spa
 :80 {
 	root * /srv
 	encode zstd gzip
 	@hashed path /assets/* /_astro/*
 	header @hashed Cache-Control "public, max-age=31536000, immutable"
-	@other not path /assets/* /_astro/*
+	@media {
+		path /media/* *.webp *.png *.jpg *.jpeg *.svg *.ico *.mp4 *.woff2
+		not path /assets/* /_astro/*
+	}
+	header @media Cache-Control "public, max-age=604800, stale-while-revalidate=86400"
+	@other not path /assets/* /_astro/* /media/* *.webp *.png *.jpg *.jpeg *.svg *.ico *.mp4 *.woff2
 	header @other Cache-Control "no-cache"
 	try_files {path} {path}/index.html /index.html
 	file_server
@@ -58,7 +67,12 @@ COPY <<'STATIC' /tmp/Caddyfile.static
 	encode zstd gzip
 	@hashed path /assets/* /_astro/*
 	header @hashed Cache-Control "public, max-age=31536000, immutable"
-	@other not path /assets/* /_astro/*
+	@media {
+		path /media/* *.webp *.png *.jpg *.jpeg *.svg *.ico *.mp4 *.woff2
+		not path /assets/* /_astro/*
+	}
+	header @media Cache-Control "public, max-age=604800, stale-while-revalidate=86400"
+	@other not path /assets/* /_astro/* /media/* *.webp *.png *.jpg *.jpeg *.svg *.ico *.mp4 *.woff2
 	header @other Cache-Control "no-cache"
 
 	@dir {

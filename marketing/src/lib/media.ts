@@ -27,7 +27,7 @@ export interface MediaSlot {
   /** Poster frame for a clip: shown before it plays, and on slow connections. */
   poster?: string;
   /** Intrinsic aspect ratio. Reserving it stops the page jumping when media loads. */
-  aspect: '16/9' | '16/10' | '4/3' | '9/16';
+  aspect: '16/9' | '16/10' | '4/3' | '9/16' | '382/850';
   /** 'phone' shows a portrait clip inside a device bezel at its natural aspect, so a
    *  phone recording is never cropped. Omitted = the normal framed box. */
   frame?: 'phone';
@@ -55,11 +55,15 @@ export const MEDIA: Record<string, MediaSlot> = {
   payments: {
     id: 'payments',
     kind: 'clip',
-    file: 'stk-push.mp4',
-    // No poster: the video is portrait and the only screenshot we have is landscape,
-    // so the video's own first frame is the right still.
-    // A real phone recording — shown in a phone frame at natural aspect, never cropped.
-    aspect: '9/16',
+    // Re-encoded (H.264, faststart, no audio track: the clip is always muted): 398 KB, down
+    // from 4.36 MB. Versioned name, because media is cached for a week.
+    file: 'stk-push-v2.mp4',
+    // The video's own early frame, so the phone shows the portal instantly on slow data
+    // instead of an empty black box while the clip downloads.
+    poster: 'stk-push-poster.webp',
+    // A real phone recording (382 x 850), shown in a phone frame at that exact aspect so the
+    // frame holds its shape before the video loads and nothing is cropped.
+    aspect: '382/850',
     frame: 'phone',
     caption: 'A customer buys a bundle by M-Pesa — no app, no signup.',
     brief:
@@ -68,7 +72,7 @@ export const MEDIA: Record<string, MediaSlot> = {
   wallet: {
     id: 'wallet',
     kind: 'shot',
-    file: 'wallet-ledger.png',
+    file: 'wallet-ledger.webp',
     aspect: '16/10',
     caption: 'Every shilling attributed. Commission shown, never guessed.',
     brief:
@@ -78,7 +82,7 @@ export const MEDIA: Record<string, MediaSlot> = {
   pppoe: {
     id: 'pppoe',
     kind: 'shot',
-    file: 'pppoe-clients.png',
+    file: 'pppoe-clients.webp',
     aspect: '16/10',
     caption: 'PPPoE clients, invoices and suspensions — on autopilot.',
     brief:
@@ -88,7 +92,7 @@ export const MEDIA: Record<string, MediaSlot> = {
   routers: {
     id: 'routers',
     kind: 'shot',
-    file: 'router-health.png',
+    file: 'router-health.webp',
     aspect: '16/10',
     caption: 'Your MikroTiks, live — enrolled in one paste.',
     brief:
@@ -98,7 +102,7 @@ export const MEDIA: Record<string, MediaSlot> = {
   onboarding: {
     id: 'onboarding',
     kind: 'shot',
-    file: 'go-live.png',
+    file: 'go-live.webp',
     aspect: '16/10',
     caption: 'Sign up in five steps. No sales call.',
     brief:
