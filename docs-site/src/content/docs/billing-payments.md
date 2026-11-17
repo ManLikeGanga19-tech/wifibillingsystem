@@ -12,6 +12,24 @@ WIFI.OS collects money from your customers by **M-Pesa** and settles it to you. 
 
 Every payment is recorded, matched to the right customer, and reconciled — including payments that arrive late or out of order.
 
+### When a customer types the wrong account number
+
+M-Pesa takes the money even when the account number is mistyped. Those payments aren't lost: they go to a review queue, where WIFI.OS support matches them to the right customer (using the phone number they paid from and the closest account number) and credits them. The customer is reconnected the moment that's done.
+
+### Payments you collect yourself
+
+Cash, M-Pesa to your own number, or a bank transfer can be recorded against a broadband client with **⋯ → Record payment**. It settles their bill and reconnects them like any other payment. See **[PPPoE](/pppoe/#cash-and-other-payments)**.
+
+### Built-in safeguards
+
+- A customer is connected only after M-Pesa **confirms** the payment, and only for the amount actually paid.
+- A payment that arrives while a router is offline is still credited at once; the line is restored as soon as the router is back.
+- The same M-Pesa transaction can never be counted twice.
+
+## Which paybill
+
+By default customers pay the **WIFI.OS Paybill** and you withdraw from your wallet. If you have your own M-Pesa shortcode, you can connect it under **Settings → Payments** and money goes straight to you instead. See **[Settings → Payments](/settings/#payments)**.
+
 ## Turning payments on
 
 Before you can collect, you verify **where we pay you** (your settlement destination — an M-Pesa number, paybill, or bank account). Until that's done, the console shows a banner listing exactly what's left. This is a one-time setup.

@@ -68,7 +68,8 @@ export default defineConfig({
           label: 'Selling internet',
           items: [
             { label: 'Hotspot billing', slug: 'hotspot' },
-            { label: 'PPPoE (broadband lines)', slug: 'pppoe' },
+            { label: 'PPPoE & static lines', slug: 'pppoe' },
+            { label: 'No internet without payment', slug: 'payment-enforcement' },
             { label: 'Plans', slug: 'plans' },
             { label: 'Vouchers', slug: 'vouchers' },
           ],

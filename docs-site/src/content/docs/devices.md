@@ -5,15 +5,48 @@ description: Connect your MikroTik routers so the console controls the network, 
 
 Your **routers** are where billing meets the network. When you suspend a customer in WIFI.OS, it happens **on the router** — not just in a database — because the console is actually connected to your MikroTik. The **Equipment** screen keeps track of the rest of your hardware.
 
+## Connecting a router
+
+Each site needs a **MikroTik running RouterOS v7**.
+
+1. Go to **MikroTik → add a site** and give it a name.
+2. WIFI.OS shows that router's **setup script**. Open the router in Winbox → **New Terminal**, paste the whole script, and press Enter.
+3. The router configures itself and appears as **Online** within a minute.
+
+The script sets up everything WIFI.OS needs, and is safe to run again:
+
+- A **hotspot** network and a **PPPoE** network on separate VLANs, isolated from each other and from your management network.
+- The **pay-page wall** that suspended customers are held behind, and access to **your payment page** for customers who haven't paid yet.
+- A least-privilege login for WIFI.OS (never your admin password).
+- A secure **WireGuard tunnel** back to WIFI.OS. The router dials out, so it works **behind CGNAT or without a public IP**, and router management is locked to that tunnel.
+
+Lost the script? Use the script button on the router's row to show it again.
+
 ## MikroTik routers
 
-Connect each MikroTik router to WIFI.OS, and the console can provision and control it directly:
+Once connected, the console provisions and controls each router directly:
 
 - **Provision a customer** — create their hotspot or PPPoE access on the router in one click.
 - **Suspend and restore** — cut off a non-paying customer for real, and bring them straight back when they pay.
 - **Stay in sync** — what the console shows and what the router is doing are kept aligned, so there's no drift between your billing and your network.
 
 Give a router a location and it appears on the **[map](/map/)**, coloured by status, so you can see your devices in the field.
+
+### Router settings
+
+**Edit router** lets you set:
+
+- **WAN uplink (Mbps)**: the site's internet capacity. WIFI.OS compares it with the speed you've sold on that router and warns you when the site is oversold.
+- **Static-IP subnets**: the ranges your static-IP customers use, so nobody can take a spare address for free. See **[Static-IP clients](/pppoe/#static-ip-clients)**.
+- The site's **location** on the map.
+
+### Customers say it's slow?
+
+Click **Diagnose** on the router's row. It checks the router's CPU and memory, live throughput on each port, how much speed is sold against the uplink, and the PPPoE **MSS clamp** (the usual cause of "some sites half-load"), then names the likely cause. A missing clamp can be put back with **Restore now**, and WIFI.OS also re-checks it automatically.
+
+### When a router goes down
+
+WIFI.OS watches every router. Turn on **Settings → Alerts** to get an SMS or WhatsApp when one goes offline or comes back, and, if you want, automatic **outage compensation**: active broadband customers on that router get the downtime added back to their next due date.
 
 ### Keeping credentials safe
 
