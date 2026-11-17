@@ -11,7 +11,7 @@ Your own name, contact details and preferences for your account.
 
 ## Branding
 
-Your **name, logo and colours** on the captive portal and everywhere your customers see you.
+Your **name, logo, colours, tagline and support contact** on the captive portal and everywhere your customers see you. The panel shows a **live preview of your real payment page on a phone**, the same phone used on the WIFI.OS website, updating as you type, with the three steps your customer goes through: join your WiFi, pay with M-Pesa, get online.
 
 ## Domain
 
@@ -19,7 +19,12 @@ Your **subdomain** (`your-name.wifios.co.ke`) — the address your console and p
 
 ## Payments
 
-Connect **M-Pesa** — STK Push and Paybill (C2B) — so customers can pay and the money reconciles against the right account automatically. This is also where your **settlement** details live (see **[Wallet & payouts](/wallet/)**).
+Choose **how your customers' money reaches you**:
+
+- **WIFI.OS Paybill** (default, works on day one): customers pay the WIFI.OS paybill, the money is attributed to you instantly, and you withdraw it from your **[wallet](/wallet/)**. No Safaricom paperwork needed.
+- **Your own M-Pesa (Daraja)**: connect your own shortcode's API keys and the money lands in **your** account directly. Use **Test** to check the keys before switching over.
+
+Other gateways (Kopo Kopo, Pesapal, Paystack, DPO, bank) are listed as *coming soon*. This is also where your **settlement** details live.
 
 ## Communications (SMS)
 
@@ -52,7 +57,11 @@ Edit the wording of every **automatic notice** — welcome, renewal reminder, pa
 
 ## Alerts
 
-Choose which events you want to be told about, so the things that matter reach you without you watching the screen.
+Choose which events you want to be told about, so the things that matter reach you without you watching the screen. All are off until you switch them on:
+
+- **Router status alerts**: an SMS (or WhatsApp) when a router goes offline or comes back, to the numbers you list (or all your admins).
+- **Outage compensation**: after an outage of 10 minutes or more, active broadband customers on that router get the downtime added back to their next due date.
+- **Daily sales digest**: an email each morning with yesterday's takings.
 
 ## Security
 

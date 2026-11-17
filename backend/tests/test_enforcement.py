@@ -399,3 +399,49 @@ class TestWalledGardenOnRouterOS:
         assert "wifi.os: suspend allow dns udp" in filt  # router DNS off -> DNS let out
         assert _comments(fake, "/ip/firewall/nat") == [None]  # no redirects; theirs untouched
         assert result.raw["notes"]
+
+
+class TestManualSuspensionIsTheIspsDecision:
+    """A line the ISP suspended by hand (abuse, a dispute) must not be switched back on by a
+    payment. Only a suspension for NOT PAYING is lifted by paying."""
+
+    def _suspended(self, reason):
+        from apps.pppoe.services import suspend_client
+
+        c = PppoeClientFactory(balance=Decimal("-1000"))
+        suspend_client(c, reason=reason)
+        c.refresh_from_db()
+        return c
+
+    def test_payment_lifts_an_overdue_suspension(self):
+        from apps.pppoe.services import record_client_payment
+
+        c = self._suspended("overdue")
+        record_client_payment(c, Decimal("1000"), source="c2b")
+        c.refresh_from_db()
+        assert c.status == Client.Status.ACTIVE
+
+    def test_payment_never_lifts_a_manual_suspension(self):
+        from apps.pppoe.services import record_client_payment
+
+        c = self._suspended("manual")
+        record_client_payment(c, Decimal("5000"), source="c2b")
+        c.refresh_from_db()
+        assert c.balance == Decimal("4000")  # the money is still credited
+        assert c.status == Client.Status.SUSPENDED
+
+    def test_cash_payment_never_lifts_a_manual_suspension(self):
+        from apps.pppoe.services import record_offsystem_payment
+
+        c = self._suspended("manual")
+        record_offsystem_payment(c, Decimal("5000"), method="cash")
+        c.refresh_from_db()
+        assert c.status == Client.Status.SUSPENDED
+
+    def test_the_isp_can_still_restore_it(self):
+        from apps.pppoe.services import restore_client
+
+        c = self._suspended("manual")
+        restore_client(c)
+        c.refresh_from_db()
+        assert c.status == Client.Status.ACTIVE

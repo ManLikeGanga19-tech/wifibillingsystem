@@ -21,10 +21,11 @@ The **[live demo](https://demo.wifios.co.ke)** is a complete console filled with
 
 Setting up a new ISP usually goes like this:
 
-1. **Add a router** — Settings → Routers. This is the MikroTik (or other gateway) at your site. WIFI.OS talks to it over a secure tunnel.
+1. **Add a router** — **MikroTik → add a site**, then paste the setup script it shows into the router's terminal (RouterOS v7). The router configures itself, connects back over a secure tunnel (it works without a public IP) and shows **Online** within a minute. See **[Routers & equipment](/devices/)**.
 2. **Turn on payments** — verify your M-Pesa settlement details so money can reach you. Until you do, the console shows a banner explaining exactly what's left. See **[Billing & payments](/billing-payments/)**.
 3. **Create plans** — the packages you sell (a 3-hour hotspot bundle, a Monthly 8 Mbps line). See **[Plans](/plans/)**.
-4. **Start selling** — issue **[vouchers](/vouchers/)**, point customers at your captive **[portal](/hotspot/)**, or add **[broadband clients](/pppoe/)**.
+4. **Start selling** — your hotspot already sends customers to your payment page at `your-name.wifios.co.ke/portal/`; issue **[vouchers](/vouchers/)** for cash sales, or add **[broadband clients](/pppoe/)**.
+5. **Brand it** — **Settings → Branding** shows your real payment page on a phone as you add your logo and colours.
 
 ## Finding your way around
 

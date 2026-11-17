@@ -541,9 +541,26 @@ def apply_payment_to_invoices(client: Client, *, restore: bool = True) -> None:
             invoice.status = Invoice.Status.PAID
             invoice.paid_at = timezone.now()
             invoice.save(update_fields=["status", "paid_at"])
-    # Fully settled (no debt) -> restore
-    if restore and client.balance >= 0 and client.status == Client.Status.SUSPENDED:
+    # Fully settled (no debt) -> restore, but only a line that was suspended FOR NOT
+    # PAYING. A line the ISP suspended by hand (abuse, a dispute) stays off until they lift
+    # it: a payment must never silently overrule that decision.
+    if restore and _owed_restore(client):
         restore_client(client)
+
+
+def _owed_restore(client: Client) -> bool:
+    """Suspended, paid up, and suspended for being overdue (not by hand)."""
+    if client.status != Client.Status.SUSPENDED or client.balance < 0:
+        return False
+    last = (
+        ClientLifecycleEvent.objects.filter(
+            client=client, event=ClientLifecycleEvent.Event.SUSPENDED
+        )
+        .order_by("-occurred_at")
+        .values_list("reason", flat=True)
+        .first()
+    )
+    return last != "manual"
 
 
 def record_client_payment(client: Client, amount: Decimal, *, source: str, memo: str = "") -> None:
@@ -566,7 +583,7 @@ def record_client_payment(client: Client, amount: Decimal, *, source: str, memo:
         # who paid, stayed cut off, and had no record of it. The restore is attempted right
         # after; if it fails, the enforcement reconciler retries it every few minutes.
         apply_payment_to_invoices(client, restore=False)
-    if client.balance >= 0 and client.status == Client.Status.SUSPENDED:
+    if _owed_restore(client):
         try:
             restore_client(client)
         except Exception:

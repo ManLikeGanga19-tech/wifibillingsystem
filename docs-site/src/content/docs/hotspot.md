@@ -14,6 +14,18 @@ Hotspot is **prepaid Wi-Fi**: a customer connects, pays for a time or data bundl
 
 If a payment callback is ever lost on the mobile network, a reconciliation check catches it within a couple of minutes and still connects the customer — so a paid customer is never left offline.
 
+## Your payment page
+
+Your hotspot sends customers to **your own payment page** at `your-name.wifios.co.ke/portal/`, wearing your name, logo and portal template. Before paying, a phone can open this page (and nothing else), over normal HTTPS. WIFI.OS sets this up on every router and re-checks it every hour, so a router that was reset or set up earlier still sends customers to the right place.
+
+:::note[Customers see a login page instead of plans?]
+That means a router is pointing at your console address (`your-name.wifios.co.ke/`) rather than the payment page (`…/portal/`). WIFI.OS corrects this automatically within the hour, and after every update. If it persists, check the router is **Online** under **MikroTik**.
+:::
+
+## When the bundle ends
+
+The customer is logged off when their time or data runs out. The router enforces it, and WIFI.OS double-checks every router every 10 minutes, so a bundle can never outlive what was paid for, even across a router outage. A returning customer is greeted with *"your bundle ended — renew"* and their last plan pre-selected. See **[No internet without payment](/payment-enforcement/)**.
+
 ## Multi-device plans
 
 A plan can allow more than one device (and dedicated **TV slots**). The paying phone can approve extra devices onto the same session with a tap, so a household on one bundle works the way people expect.
