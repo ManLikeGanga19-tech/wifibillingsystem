@@ -89,7 +89,8 @@ def process_c2b_confirmation(payload: dict) -> C2BPayment | None:
             )
             if credit:
                 record_client_payment(
-                    client, amount, source="c2b", memo=f"M-Pesa {trans_id}", restore=False
+                    client, amount, source="c2b", memo=f"M-Pesa {trans_id}", restore=False,
+                    c2b_payment=payment,
                 )
     except IntegrityError as exc:
         # A concurrent duplicate confirmation: the first one already recorded (and credited)
@@ -161,7 +162,7 @@ def release_held_payments(operator) -> int:
             row.save(update_fields=["status"])
             record_client_payment(
                 row.client, row.amount, source="c2b",
-                memo=f"M-Pesa {row.trans_id} (released)", restore=False,
+                memo=f"M-Pesa {row.trans_id} (released)", restore=False, c2b_payment=row,
             )
             released += 1
         restore_if_owed(row.client)  # after the commit, never inside it
@@ -253,7 +254,7 @@ def resolve_unmatched_payment(payment, client, *, actor=None):
             record_client_payment(
                 client, row.amount, source="c2b-resolved",
                 memo=f"M-Pesa {row.trans_id} (account was mistyped '{row.bill_ref}')",
-                restore=False,
+                restore=False, c2b_payment=row,
             )
     if not held:
         restore_if_owed(client)  # after the commit, never inside it

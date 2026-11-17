@@ -350,6 +350,11 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.provisioning.tasks.expire_unused_hotspot_vouchers",
         "schedule": crontab(minute=55, hour=3),
     },
+    # Money in is held until the provider confirms it (payments.verification).
+    "verify-unverified-payments": {
+        "task": "apps.payments.tasks.verify_unverified_payments",
+        "schedule": 120.0,
+    },
     "expire-sessions": {
         "task": "apps.provisioning.tasks.expire_sessions",
         "schedule": 60.0,
@@ -432,6 +437,11 @@ DARAJA_CONSUMER_KEY = os.getenv("DARAJA_CONSUMER_KEY", "")
 DARAJA_CONSUMER_SECRET = os.getenv("DARAJA_CONSUMER_SECRET", "")
 DARAJA_SHORTCODE = os.getenv("DARAJA_SHORTCODE", "")
 DARAJA_PASSKEY = os.getenv("DARAJA_PASSKEY", "")
+# The API initiator for Daraja's Transaction Status query, used to verify paybill (C2B)
+# payments with Safaricom before their money becomes withdrawable. Optional: without it,
+# C2B money is verified by the platform owner against the statement (Platform Control).
+DARAJA_INITIATOR_NAME = os.getenv("DARAJA_INITIATOR_NAME", "")
+DARAJA_SECURITY_CREDENTIAL = os.getenv("DARAJA_SECURITY_CREDENTIAL", "")
 # Public HTTPS base Safaricom can reach, e.g. https://billing.example.com
 DARAJA_CALLBACK_BASE_URL = os.getenv("DARAJA_CALLBACK_BASE_URL", "https://example.invalid")
 # Shared secret embedded in the callback path so random POSTs 404

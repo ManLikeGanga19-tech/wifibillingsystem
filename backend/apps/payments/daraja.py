@@ -150,6 +150,39 @@ class DarajaClient:
             raise DarajaError(f"STK push rejected: {data}")
         return data
 
+    def transaction_status(
+        self, transaction_id: str, *, result_url: str, timeout_url: str
+    ) -> dict:
+        """Ask Safaricom for the status of a completed M-Pesa transaction (e.g. a C2B paybill
+        payment) by its receipt. Asynchronous: Daraja answers on `result_url`.
+
+        Needs an API initiator: DARAJA_INITIATOR_NAME and DARAJA_SECURITY_CREDENTIAL (the
+        initiator password encrypted with Safaricom's public certificate, as issued on the
+        Daraja portal). Without them this raises, and C2B money stays held for the platform
+        owner to verify against the statement."""
+        initiator = getattr(settings, "DARAJA_INITIATOR_NAME", "")
+        credential = getattr(settings, "DARAJA_SECURITY_CREDENTIAL", "")
+        if not (initiator and credential):
+            raise DarajaError(
+                "Transaction Status is not configured (DARAJA_INITIATOR_NAME / "
+                "DARAJA_SECURITY_CREDENTIAL)."
+            )
+        return self._post(
+            "/mpesa/transactionstatus/v1/query",
+            {
+                "Initiator": initiator,
+                "SecurityCredential": credential,
+                "CommandID": "TransactionStatusQuery",
+                "TransactionID": transaction_id,
+                "PartyA": self.shortcode,
+                "IdentifierType": "4",
+                "ResultURL": result_url,
+                "QueueTimeOutURL": timeout_url,
+                "Remarks": "Verify payment",
+                "Occasion": "verify",
+            },
+        )
+
     def stk_query(self, checkout_request_id: str) -> dict:
         timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
         return self._post(

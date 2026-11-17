@@ -58,6 +58,12 @@ class Transaction(OperatorOwnedModel):
     raw_callback = models.JSONField(null=True, blank=True)
     callback_received_at = models.DateTimeField(null=True, blank=True)
     reconcile_attempts = models.PositiveSmallIntegerField(default=0)
+    # Independent confirmation with the provider (payments.verification): set once the
+    # gateway itself says this payment completed. Until then its wallet credit is held.
+    verified_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    verification_attempts = models.PositiveSmallIntegerField(default=0)
+    # Why verification failed or needs a human, e.g. "provider says not paid".
+    verification_note = models.CharField(max_length=255, blank=True, default="")
     # Set when provisioning permanently fails AFTER a successful payment — including
     # the case where no session could even be created (e.g. the ISP has no router).
     # Without this, a paid customer whose connection could not be built is invisible
@@ -127,6 +133,14 @@ class C2BPayment(models.Model):
     )
     # Free-text reference for an off-system payment (an M-Pesa code they read out, a receipt no.).
     note = models.CharField(max_length=200, blank=True, default="")
+    # Independent confirmation with the provider (Daraja Transaction Status query, or the
+    # platform owner matching it to the statement). Until then its wallet credit is held.
+    verified_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    verification_attempts = models.PositiveSmallIntegerField(default=0)
+    verification_note = models.CharField(max_length=255, blank=True, default="")
+    # The Transaction Status request in flight (Daraja answers asynchronously).
+    status_conversation_id = models.CharField(max_length=100, blank=True, default="", db_index=True)
+    status_requested_at = models.DateTimeField(null=True, blank=True)
     # Who keyed an off-system payment (null for real paybill traffic, which nobody keys).
     recorded_by = models.ForeignKey(
         "accounts.User", null=True, blank=True, on_delete=models.SET_NULL

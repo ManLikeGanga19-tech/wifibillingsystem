@@ -10,7 +10,11 @@ from .gateway_views import (
 )
 from .views import (
     C2BConfirmationView,
+    C2BStatusResultView,
+    C2BStatusTimeoutView,
     C2BValidationView,
+    HeldPaymentsView,
+    VerifyHeldPaymentView,
     DarajaCallbackView,
     DeviceStatusView,
     PaymentSearchView,
@@ -65,6 +69,14 @@ urlpatterns = [
     ),
     path("c2b/confirmation/<str:token>/", C2BConfirmationView.as_view(), name="c2b-confirmation"),
     path("c2b/validation/<str:token>/", C2BValidationView.as_view(), name="c2b-validation"),
+    # Daraja's async answers to our Transaction Status (verification) queries.
+    path("c2b/status-result/<str:token>/", C2BStatusResultView.as_view(),
+         name="c2b-status-result"),
+    path("c2b/status-timeout/<str:token>/", C2BStatusTimeoutView.as_view(),
+         name="c2b-status-timeout"),
+    # Money held until its provider confirms it; the owner verifies against the statement.
+    path("platform/held/", HeldPaymentsView.as_view(), name="held-payments"),
+    path("platform/held/verify/", VerifyHeldPaymentView.as_view(), name="verify-held-payment"),
     # The unmatched-payments queue (platform staff): money that landed on a mistyped
     # account number, and the tool to reunite it with its client.
     path("platform/unmatched/", UnmatchedPaymentsView.as_view(), name="unmatched-payments"),

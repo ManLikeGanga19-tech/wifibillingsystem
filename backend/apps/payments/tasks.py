@@ -22,6 +22,15 @@ RECONCILE_AFTER_SECONDS = getattr(settings, "RECONCILE_AFTER_SECONDS", 25)
 
 
 @shared_task
+def verify_unverified_payments():
+    """Every 2 minutes: confirm credited-but-held money with its provider, so it becomes
+    withdrawable (see payments.verification)."""
+    from .verification import sweep_unverified
+
+    return sweep_unverified()
+
+
+@shared_task
 def reconcile_pending_transactions():
     """Callbacks get lost in the wild — a dead tunnel in dev, a genuine drop in prod.
 
