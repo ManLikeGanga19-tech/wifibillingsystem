@@ -45,6 +45,8 @@ from .serializers import (
     TowerSerializer,
 )
 from .services import (
+    BindError,
+    bind_static_device,
     create_client,
     delete_client,
     provision_client,
@@ -133,7 +135,11 @@ class ClientViewSet(TenantModelViewSet):
     #: editing in place and the field-ops actions (provision/suspend/restore/reset) also admit the
     #: TECHNICIAN via clients.field, whose edits are then narrowed to status+location below.
     read_capability = CLIENTS_VIEW
-    TECH_ACTIONS = {"update", "partial_update", "provision", "suspend", "restore", "reset_password"}
+    TECH_ACTIONS = {
+        "update", "partial_update", "provision", "suspend", "restore", "reset_password",
+        # Binding a static line to the customer's equipment is installation work.
+        "bind_device",
+    }
 
     @property
     def write_capability(self):
@@ -327,6 +333,25 @@ class ClientViewSet(TenantModelViewSet):
         except ProvisioningError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
         return Response({"detail": "Restored", "status": client.status})
+
+    @extend_schema(request=OBJECT_REQUEST, responses=OBJECT_RESPONSE,
+                   summary="Bind a static-IP client to its device (MAC)")
+    @action(detail=True, methods=["post"], url_path="bind-device")
+    def bind_device(self, request, pk=None):
+        """Bind a static line to the customer's equipment: the MAC in the body, or (none
+        given) the MAC the router sees on the client's IP right now. Use it at install and
+        whenever the customer's router/CPE is replaced. get_object() is tenant-scoped, so an
+        ISP can only ever bind its own clients, on its own routers."""
+        client = self.get_object()
+        try:
+            mac = bind_static_device(
+                client, mac=str(request.data.get("mac", "")).strip(), actor=request.user
+            )
+        except BindError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except ProvisioningError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+        return Response({"detail": f"Bound to {mac}.", "static_mac": mac})
 
     @extend_schema(request=OBJECT_REQUEST, responses=OBJECT_RESPONSE)
     @action(detail=True, methods=["post"], url_path="record-payment")

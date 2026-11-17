@@ -114,6 +114,16 @@ class ClientSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Use 3+ characters and no spaces.")
         return value
 
+    def validate_static_mac(self, value):
+        if not value:
+            return ""
+        from .services import normalize_mac
+
+        try:
+            return normalize_mac(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+
     def validate_pppoe_password(self, value):
         if value and (any(c.isspace() for c in value) or len(value) < 6):
             raise serializers.ValidationError("Use 6+ characters and no spaces.")
@@ -154,7 +164,7 @@ class ClientSerializer(serializers.ModelSerializer):
         fields = [
             "id", "account_number", "full_name", "phone", "email", "physical_address",
             "gps_lat", "gps_lng", "plan", "plan_name", "router", "connection_type",
-            "pppoe_username", "pppoe_password", "static_ip",
+            "pppoe_username", "pppoe_password", "static_ip", "static_mac",
             "delivery_method", "access_point", "cpe_equipment",
             "fibre_point", "fibre_point_label",
             "status", "billing_day", "balance", "next_due_date",

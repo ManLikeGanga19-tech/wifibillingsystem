@@ -100,7 +100,9 @@ class TestAllowListFollowsTheClients:
         _static(router, "10.7.0.7", status="cancelled")  # must be dropped again
         _static(router, "10.7.0.8", status="pending_install")  # not on the router yet
         PppoeClientFactory(operator=router.operator, router=router)  # PPPoE: irrelevant
-        assert static_allowlist_targets(router) == (["10.7.0.0/24"], ["10.7.0.5", "10.7.0.6"])
+        assert static_allowlist_targets(router) == (
+            ["10.7.0.0/24"], ["10.7.0.5", "10.7.0.6"], []
+        )
 
     def test_provisioning_a_static_client_lets_it_through(self, router):
         router.static_subnets = "10.7.0.0/24"
@@ -136,7 +138,9 @@ class TestPortalReachable:
     def test_hourly_heal_opens_the_portal_on_every_router(self):
         router = RouterFactory()  # no clients at all: a hotspot-only router
         heal_router_enforcement()
-        assert any(c[0] == "portal_reachable" and c[1] for c in DummyAdapter.calls), router
+        assert any(
+            c[0] == "portal_reachable" and c[1] == router.pk and c[2] for c in DummyAdapter.calls
+        )
 
     def test_setup_script_opens_https_walled_garden(self, router):
         script = generate_setup_script(router)

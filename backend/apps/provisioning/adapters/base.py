@@ -156,12 +156,17 @@ class ProvisioningAdapter(ABC):
         return ProvisionResult(ok=True, message="noop")
 
     def ensure_static_allowlist(
-        self, *, subnets: list[str], allowed_ips: list[str]
+        self, *, subnets: list[str], allowed_ips: list[str], bindings=()
     ) -> ProvisionResult:
-        """Drop everything forwarded from the router's declared static `subnets` unless the
-        source is one of `allowed_ips` (provisioned static clients). Empty `subnets` switches
-        the allow-list off. Idempotent; default no-op."""
+        """Drop everything forwarded from the router's declared static `subnets` unless it
+        comes from a bound client's (ip, mac) in `bindings`, or from an unbound client's IP in
+        `allowed_ips`. Empty `subnets` switches it all off. Idempotent; default no-op."""
         return ProvisionResult(ok=True, message="noop")
+
+    def learn_mac(self, ip: str) -> str:
+        """The MAC the router currently sees for `ip`, or "" — to bind a static client's
+        device. Default: nothing known."""
+        return ""
 
     def ensure_portal_reachable(self, hosts: list[str]) -> ProvisionResult:
         """Let an unpaid hotspot device reach the portal + API hosts over HTTP AND HTTPS."""

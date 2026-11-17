@@ -499,14 +499,19 @@ class MikroTikRestAdapter(ProvisioningAdapter):
     def _ensure_tagged_rules(
         self, c, path: str, rules: list[dict], tag: str = SUSPEND_TAG
     ) -> int:
-        """Make `rules` (each keyed by a unique comment starting with `tag`) exist at the TOP
-        of `path`, above every rule we don't own. Idempotent: an existing rule is re-asserted in
-        place (an ISP hand-edit is undone), a missing one is inserted, and one that has been
-        dragged below the ISP's own rules is moved back up — a drop rule sitting under an
-        "accept established" rule enforces nothing. Returns how many rules were added."""
+        """Make `rules` (each keyed by a unique comment starting with `tag`) exist, IN THIS
+        ORDER, at the TOP of `path`, above every rule we don't own.
+
+        Idempotent: an existing rule is re-asserted in place (an ISP hand-edit is undone, and a
+        disabled rule re-enabled), a missing one is inserted exactly where it belongs, and one
+        that is out of place is moved back. Order matters twice over: a drop rule sitting
+        under the ISP's "accept established" enforces nothing, and inside our own chain a
+        per-client "return" placed AFTER the "drop unknown" would never be reached. Rules of
+        ours that are no longer wanted are removed. Returns how many rules were added."""
         resp = c.get(path, params={".proplist": ".id,comment,dynamic"})
         resp.raise_for_status()
         rows = resp.json()
+        order = [r[".id"] for r in rows]  # local mirror of the table's order
         ours = {
             r.get("comment"): r[".id"]
             for r in rows
@@ -514,34 +519,51 @@ class MikroTikRestAdapter(ProvisioningAdapter):
         }
         # The first rule that is not ANY of our enforcement groups and not dynamic (the
         # hotspot's dynamic rules can't be a placement anchor). Everything of ours sits above.
-        anchor_idx, anchor = next(
+        anchor = next(
             (
-                (i, r[".id"])
-                for i, r in enumerate(rows)
+                r[".id"]
+                for r in rows
                 if r.get("dynamic") != "true"
                 and not (r.get("comment") or "").startswith(ENFORCE_TAGS)
             ),
-            (None, None),
+            None,
         )
-        position = {r[".id"]: i for i, r in enumerate(rows)}
+
+        def place(rid, before):
+            order.remove(rid) if rid in order else None
+            order.insert(order.index(before) if before in order else len(order), rid)
+
+        # Walk the wanted rules BACKWARDS: each one must sit directly above its successor
+        # (the last one above the anchor), which fixes both "above the ISP" and our own order.
         added = 0
-        for rule in rules:
+        successor = anchor
+        for rule in reversed(rules):
             rid = ours.get(rule["comment"])
             if rid:
                 # Re-assert, including re-enabling it: a disabled drop rule enforces nothing.
                 c.patch(f"{path}/{rid}", json={**rule, "disabled": "false"}).raise_for_status()
-                if anchor is not None and position.get(rid, 0) > anchor_idx:
+                misplaced = successor is not None and (
+                    order.index(rid) > order.index(successor)
+                    or (order.index(successor) - order.index(rid) != 1
+                        and successor in ours.values())
+                )
+                if misplaced:
                     c.post(
-                        f"{path}/move", json={"numbers": rid, "destination": anchor}
+                        f"{path}/move", json={"numbers": rid, "destination": successor}
                     ).raise_for_status()
+                    place(rid, successor)
             else:
                 body = dict(rule)
-                if anchor is not None:
-                    body["place-before"] = anchor
-                c.put(path, json=body).raise_for_status()
+                if successor is not None:
+                    body["place-before"] = successor
+                created = c.put(path, json=body)
+                created.raise_for_status()
+                rid = _safe_json(created).get(".id")
                 added += 1
-        # A rule we used to add but no longer want (e.g. the HTTP redirect, once the ISP took
-        # the proxy back) must not linger and half-enforce.
+                if rid:
+                    place(rid, successor)
+            if rid:
+                successor = rid
         wanted = {r["comment"] for r in rules}
         for comment, rid in ours.items():
             if comment not in wanted:
@@ -712,22 +734,32 @@ class MikroTikRestAdapter(ProvisioningAdapter):
             if addr not in wanted:
                 c.delete(f"/ip/firewall/address-list/{rid}").raise_for_status()
 
-    def ensure_static_allowlist(self, *, subnets, allowed_ips) -> ProvisionResult:
-        """Only provisioned static clients may use the router's static subnets.
+    def ensure_static_allowlist(
+        self, *, subnets, allowed_ips, bindings=()
+    ) -> ProvisionResult:
+        """Only provisioned static clients may use the router's static subnets, and a client
+        with a bound device only FROM that device.
 
         `subnets` empty = the ISP hasn't declared them: the allow-list is switched OFF (our
-        rules removed), never guessed. Otherwise anything forwarded FROM those subnets is
-        dropped unless its source is in `allowed_ips`. Suspended clients stay in the allowed
-        list: the suspend wall, not this one, decides what they may reach."""
+        rules, lists and ARP pins removed), never guessed. Otherwise anything forwarded FROM
+        those subnets is dropped unless:
+          * it matches a binding: source IP AND source MAC of a bound client (`bindings`,
+            (ip, mac) pairs) — copying a bound client's IP from another device gets nothing;
+          * or its source is an UNBOUND client's IP (`allowed_ips`), the IP-only fallback for
+            clients whose device hasn't been bound yet.
+        Bound IPs are also pinned in the ARP table to their MAC, so an impostor answering ARP
+        for that IP can't pull the real customer's downloads to itself.
+        Suspended clients stay allowed: the suspend wall, not this one, governs them."""
+        bindings = [(ip, mac.upper()) for ip, mac in bindings] if subnets else []
+        bound_ips = {ip for ip, _ in bindings}
+        unbound = [ip for ip in allowed_ips if ip not in bound_ips] if subnets else []
+        notes: list[str] = []
         try:
             with self._client() as c:
                 self._sync_address_list(
                     c, STATIC_NETS_LIST, list(subnets), f"{STATIC_TAG} subnet"
                 )
-                self._sync_address_list(
-                    c, STATIC_OK_LIST, list(allowed_ips) if subnets else [],
-                    f"{STATIC_TAG} client",
-                )
+                self._sync_address_list(c, STATIC_OK_LIST, unbound, f"{STATIC_TAG} client")
                 rules = []
                 if subnets:
                     rules = [
@@ -736,6 +768,14 @@ class MikroTikRestAdapter(ProvisioningAdapter):
                             "action": "jump", "jump-target": STATIC_CHAIN,
                             "comment": f"{STATIC_TAG} check",
                         },
+                        *[
+                            {
+                                "chain": STATIC_CHAIN, "src-address": ip,
+                                "src-mac-address": mac, "action": "return",
+                                "comment": f"{STATIC_TAG} bind {ip}",
+                            }
+                            for ip, mac in sorted(bindings)
+                        ],
                         {
                             "chain": STATIC_CHAIN, "src-address-list": STATIC_OK_LIST,
                             "action": "return", "comment": f"{STATIC_TAG} known client",
@@ -746,14 +786,83 @@ class MikroTikRestAdapter(ProvisioningAdapter):
                         },
                     ]
                 self._ensure_tagged_rules(c, "/ip/firewall/filter", rules, tag=STATIC_TAG)
+                notes += self._pin_arp(c, bindings)
         except httpx.HTTPError as exc:
             raise ProvisioningError(
                 f"ensure_static_allowlist failed on {self.router}: {exc}"
             ) from exc
-        return ProvisionResult(
-            ok=True,
-            message=f"static allow-list: {len(allowed_ips)} client(s)" if subnets else "off",
+        message = (
+            f"static allow-list: {len(bindings)} bound, {len(unbound)} IP-only"
+            if subnets else "off"
         )
+        return ProvisionResult(
+            ok=True, message="; ".join([message, *notes]), raw={"notes": notes}
+        )
+
+    def _pin_arp(self, c, bindings) -> list[str]:
+        """Pin each bound IP to its MAC with a static ARP entry; remove pins no longer wanted.
+
+        The interface is taken from the router's own (dynamic) ARP entry for that IP, so we
+        never guess which port a customer is on. A client that is offline right now has no
+        entry yet; it is pinned on a later pass (the reconciler runs every 10 minutes)."""
+        notes = []
+        resp = c.get(
+            "/ip/arp",
+            params={".proplist": ".id,address,mac-address,interface,dynamic,comment"},
+        )
+        resp.raise_for_status()
+        rows = resp.json()
+        ours = {
+            r.get("address"): r
+            for r in rows
+            if (r.get("comment") or "").startswith(STATIC_TAG)
+        }
+        dynamic = {r.get("address"): r for r in rows if r.get("dynamic") == "true"}
+        wanted = dict(bindings)
+        for ip, mac in wanted.items():
+            pin = ours.get(ip)
+            if pin:
+                if (pin.get("mac-address") or "").upper() != mac:
+                    c.patch(
+                        f"/ip/arp/{pin['.id']}", json={"mac-address": mac, "disabled": "false"}
+                    ).raise_for_status()
+                continue
+            seen = dynamic.get(ip)
+            if seen is None:
+                notes.append(f"{ip} offline: ARP pin deferred")
+                continue
+            # Replace the learned entry with a pinned one on the same interface. The learned
+            # one may be the impostor's MAC; the pin is always the bound device's.
+            gone = c.delete(f"/ip/arp/{seen['.id']}")
+            if gone.status_code not in (200, 204, 404):
+                gone.raise_for_status()
+            added = c.put(
+                "/ip/arp",
+                json={
+                    "address": ip, "mac-address": mac, "interface": seen.get("interface"),
+                    "comment": f"{STATIC_TAG} pin",
+                },
+            )
+            if added.status_code >= 400:
+                notes.append(f"{ip}: ARP pin refused ({added.status_code})")
+        for ip, pin in ours.items():
+            if ip not in wanted:
+                c.delete(f"/ip/arp/{pin['.id']}").raise_for_status()
+        return notes
+
+    def learn_mac(self, ip: str) -> str:
+        """The MAC the router currently sees for `ip` (from its ARP table), or "" if none."""
+        try:
+            with self._client() as c:
+                resp = c.get("/ip/arp", params={"address": ip})
+                resp.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise ProvisioningError(f"learn_mac failed on {self.router}: {exc}") from exc
+        for row in resp.json():
+            mac = (row.get("mac-address") or "").upper()
+            if mac and row.get("address") == ip:
+                return mac
+        return ""
 
     def ensure_portal_reachable(self, hosts) -> ProvisionResult:
         """Let a phone that hasn't paid yet reach the portal and its API.

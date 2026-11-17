@@ -169,6 +169,54 @@ def _sync_static(client: Client, *routers) -> None:
         sync_static_allowlist(router)
 
 
+class BindError(Exception):
+    """The device couldn't be bound (no MAC seen for the IP, or a bad MAC supplied)."""
+
+
+def normalize_mac(value: str) -> str:
+    """'aa-bb-cc-dd-ee-ff' / 'aabb.ccdd.eeff' / 'AABBCCDDEEFF' -> 'AA:BB:CC:DD:EE:FF'.
+    Raises ValueError for anything that isn't a unicast 48-bit MAC."""
+    import re
+
+    hexes = re.sub(r"[^0-9A-Fa-f]", "", value or "")
+    if len(hexes) != 12 or re.search(r"[^0-9A-Fa-f:.\-\s]", value or ""):
+        raise ValueError("Enter a MAC address like AA:BB:CC:DD:EE:FF.")
+    mac = ":".join(hexes[i:i + 2] for i in range(0, 12, 2)).upper()
+    if int(hexes[1], 16) & 1:
+        raise ValueError("That is a multicast address, not a device's MAC.")
+    if mac in ("00:00:00:00:00:00", "FF:FF:FF:FF:FF:FF"):
+        raise ValueError("That isn't a real device MAC.")
+    return mac
+
+
+def bind_static_device(client: Client, *, mac: str = "", actor=None) -> str:
+    """Bind a static line to a device: the MAC supplied, or (blank) the MAC the client's
+    router currently sees on the client's IP. Saves it, audits it, and pushes the binding to
+    the router. Returns the bound MAC."""
+    if not client.is_static or not client.static_ip:
+        raise BindError("Only a static-IP client can be bound to a device.")
+    if mac:
+        try:
+            mac = normalize_mac(mac)
+        except ValueError as exc:
+            raise BindError(str(exc)) from exc
+    else:
+        mac = get_adapter(client.router).learn_mac(client.static_ip)
+        if not mac:
+            raise BindError(
+                f"The router doesn't see any device on {client.static_ip} right now. Make sure "
+                "the customer's equipment is on, then try again, or enter its MAC by hand."
+            )
+        mac = normalize_mac(mac)
+    previous = client.static_mac
+    client.static_mac = mac
+    client.save(update_fields=["static_mac", "updated_at"])
+    audit("static_device_bound", operator=client.operator, actor=actor, target=client,
+          ip=client.static_ip, mac=mac, previous=previous)
+    _sync_static(client)
+    return mac
+
+
 def provision_client(client: Client) -> None:
     """Push the service to the router (queue for static, profile+secret for PPPoE). Called
     after install."""
@@ -209,6 +257,13 @@ def provision_client(client: Client) -> None:
             extra_fields=("installed_at",),
         )
     audit("pppoe_client_provisioned", operator=client.operator, target=client)
+    if client.is_static and not client.static_mac:
+        # At install the technician's equipment is the device on that IP: bind to it now.
+        # Best-effort: an offline CPE is bound later with "Bind device".
+        try:
+            bind_static_device(client)
+        except Exception:
+            logger.warning("Could not learn the device MAC for static client %s", client.pk)
     _sync_static(client)
     # Welcome + login details on FIRST activation only. Best-effort — a failed SMS must
     # never fail a provisioning the ISP just did.
@@ -308,7 +363,7 @@ def force_cancel_client(client: Client, *, reason: str = "operator offboarded", 
 
 #: Fields an edit may change that the ROUTER also needs to know about. Everything else
 #: (name, phone, email, address, billing day, notes…) is bookkeeping the router never sees.
-ROUTER_VISIBLE_FIELDS = ("plan_id", "router_id", "static_ip")
+ROUTER_VISIBLE_FIELDS = ("plan_id", "router_id", "static_ip", "static_mac")
 
 
 def update_client(client: Client, *, changes: dict, actor=None) -> Client:
@@ -340,7 +395,7 @@ def update_client(client: Client, *, changes: dict, actor=None) -> Client:
 
     plan_changed = "plan_id" in changes and changes["plan_id"] != old_plan_id
     router_changed = "router_id" in changes and changes["router_id"] != old_router.pk
-    if not (plan_changed or router_changed or "static_ip" in changes):
+    if not (plan_changed or router_changed or "static_ip" in changes or "static_mac" in changes):
         audit("pppoe_client_updated", operator=client.operator, actor=actor, target=client,
               fields=sorted(changes))
         return client

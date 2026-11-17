@@ -1401,6 +1401,8 @@ export interface PppoeClient {
   pppoe_username: string;
   pppoe_password: string;
   static_ip: string | null;
+  /** The device a static line is bound to ('' = not bound: the IP works from any device). */
+  static_mac: string;
   connection_type: 'pppoe' | 'static';
   delivery_method: 'fibre' | 'ethernet' | 'wireless_ptp' | 'wireless_ptmp';
   access_point: number | null;
@@ -2292,6 +2294,13 @@ export const api = {
         ),
       liveStatus: (id: number) =>
         request<{ online: boolean }>(`/pppoe/clients/${id}/live_status/`),
+      // Bind a static line to its device: the MAC given, or (omitted) the one the router
+      // currently sees on the client's IP.
+      bindDevice: (id: number, mac?: string) =>
+        request<{ detail: string; static_mac: string }>(`/pppoe/clients/${id}/bind-device/`, {
+          method: 'POST',
+          body: JSON.stringify(mac ? { mac } : {}),
+        }),
       // Hybrid reset: pass a password to set it, or omit to have the server generate one.
       // Returns the new credentials so the ISP can read them back to the installer.
       resetPassword: (id: number, password?: string) =>

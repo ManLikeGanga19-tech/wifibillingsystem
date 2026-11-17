@@ -1,5 +1,5 @@
 import React, { useEffect, useState, type FormEvent } from 'react';
-import { Users, Plus, Ban, RotateCcw, Zap, Printer, X, Loader2, Wifi, WifiOff, AlertTriangle, Key, Copy, Eye, EyeOff, Trash2, RefreshCw, Upload, Download, Pencil, Save, Search, MoreHorizontal, ArrowRight, Banknote } from 'lucide-react';
+import { Users, Plus, Ban, RotateCcw, Zap, Printer, X, Loader2, Wifi, WifiOff, AlertTriangle, Key, Copy, Eye, EyeOff, Trash2, RefreshCw, Upload, Download, Pencil, Save, Search, MoreHorizontal, ArrowRight, Banknote, Lock, LockOpen } from 'lucide-react';
 import { api, ApiError, PppoeClient, PppoePlan, ApiRouter, AccessPoint, FibrePoint, PppoeUsageSummary, PppoeChurnSummary, CapacityWarning, PppoeImportRow, PppoeImportItem, PppoeCsvPreview, PppoeImportResult, OFF_SYSTEM_METHODS, type OffSystemMethod } from '../api/client';
 import MapPicker from './MapPicker';
 import DataTable, { type Column } from './DataTable';
@@ -135,27 +135,54 @@ function NextDueCell({ client }: { client: PppoeClient }) {
 /** The per-row tools, behind a menu. Keeping only the status action inline stops the row
  *  turning into a wall of buttons once an ISP has a few hundred clients. */
 function RowMenu({
-  onEdit, onCredentials, onSheet, onRecordPayment,
+  onEdit, onCredentials, onSheet, onRecordPayment, onBindDevice,
 }: {
   onEdit: () => void;
   onCredentials: () => void;
   onSheet: () => void;
   onRecordPayment: () => void;
+  /** Static lines only. */
+  onBindDevice?: () => void;
 }) {
-  const [open, setOpen] = useState(false);
+  // Where the menu opens, in VIEWPORT coordinates. The table scrolls horizontally, and an
+  // overflow container clips anything absolutely positioned inside it, which hid the menu
+  // on the last rows. A fixed-position menu escapes the clip; near the bottom of the screen
+  // it opens upwards.
+  const [pos, setPos] = useState<React.CSSProperties | null>(null);
+  const open = pos !== null;
+  const setOpen = (v: boolean | ((o: boolean) => boolean)) => {
+    if (!(typeof v === 'function' ? v(open) : v)) setPos(null);
+  };
 
-  // Close on any outside click or Escape, so the menu can never get stuck open.
+  // Close on any outside click, Escape, scroll or resize, so the menu can never get stuck
+  // open or drift away from its button.
   useEffect(() => {
     if (!open) return;
-    const close = () => setOpen(false);
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    const close = () => setPos(null);
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setPos(null);
     window.addEventListener('click', close);
     window.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
     return () => {
       window.removeEventListener('click', close);
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
     };
   }, [open]);
+
+  const toggle = (e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    if (open || !e) { setPos(null); return; }
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const right = window.innerWidth - r.right;
+    setPos(
+      r.bottom + 240 > window.innerHeight
+        ? { position: 'fixed', bottom: window.innerHeight - r.top + 4, right }
+        : { position: 'fixed', top: r.bottom + 4, right },
+    );
+  };
 
   const pick = (fn: () => void) => (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -165,22 +192,22 @@ function RowMenu({
 
   return (
     <div className="relative inline-block">
-      <Btn
-        variant="outline"
-        onClick={(e?: React.MouseEvent) => { e?.stopPropagation(); setOpen((v) => !v); }}
-        title="More actions"
-      >
+      <Btn variant="outline" onClick={toggle} title="More actions">
         <MoreHorizontal className="h-3.5 w-3.5" />
       </Btn>
       {open && (
         <div
-          className="absolute right-0 top-full mt-1 z-30 min-w-[11rem] bg-white border border-[#141414] shadow-lg"
+          style={pos ?? undefined}
+          className="z-40 min-w-[11rem] bg-white border border-[#141414] shadow-lg"
           onClick={(e) => e.stopPropagation()}
         >
           <MenuItem icon={<Pencil className="h-3.5 w-3.5" />} label="Edit details" onClick={pick(onEdit)} />
           <MenuItem icon={<Banknote className="h-3.5 w-3.5" />} label="Record payment" onClick={pick(onRecordPayment)} />
           <MenuItem icon={<Key className="h-3.5 w-3.5" />} label="Credentials" onClick={pick(onCredentials)} />
           <MenuItem icon={<Printer className="h-3.5 w-3.5" />} label="Account sheet" onClick={pick(onSheet)} />
+          {onBindDevice && (
+            <MenuItem icon={<Lock className="h-3.5 w-3.5" />} label="Bind device" onClick={pick(onBindDevice)} />
+          )}
         </div>
       )}
     </div>
@@ -238,6 +265,7 @@ export default function PppoeClientsView() {
   const [sheetFor, setSheetFor] = useState<PppoeClient | null>(null);
   const [credsFor, setCredsFor] = useState<PppoeClient | null>(null);
   const [editFor, setEditFor] = useState<PppoeClient | null>(null);
+  const [bindFor, setBindFor] = useState<PppoeClient | null>(null);
   const [payFor, setPayFor] = useState<PppoeClient | null>(null);
   const [showImport, setShowImport] = useState(false);
   const [showExport, setShowExport] = useState(false);
@@ -357,6 +385,17 @@ export default function PppoeClientsView() {
           </button>
           <span className="block text-[11px] font-mono text-[#141414]/50">
             {c.connection_type === 'static' ? `Static · ${c.static_ip ?? '—'}` : c.pppoe_username}
+            {c.connection_type === 'static' && (
+              c.static_mac ? (
+                <span className="ml-1.5 inline-flex items-center gap-0.5 text-[#228B22]" title={`Bound to ${c.static_mac}`}>
+                  <Lock className="h-3 w-3" /> bound
+                </span>
+              ) : (
+                <span className="ml-1.5 inline-flex items-center gap-0.5 text-[#B8860B]" title="Not bound: this IP works from any device">
+                  <LockOpen className="h-3 w-3" /> unbound
+                </span>
+              )
+            )}
           </span>
         </>
       ),
@@ -389,7 +428,13 @@ export default function PppoeClientsView() {
               <RotateCcw className="h-3.5 w-3.5" /> Restore
             </Btn>
           )}
-          <RowMenu onEdit={() => setEditFor(c)} onCredentials={() => setCredsFor(c)} onSheet={() => setSheetFor(c)} onRecordPayment={() => setPayFor(c)} />
+          <RowMenu
+            onEdit={() => setEditFor(c)}
+            onCredentials={() => setCredsFor(c)}
+            onSheet={() => setSheetFor(c)}
+            onRecordPayment={() => setPayFor(c)}
+            onBindDevice={c.connection_type === 'static' ? () => setBindFor(c) : undefined}
+          />
         </div>
       ),
     },
@@ -537,6 +582,7 @@ export default function PppoeClientsView() {
           onContinue={() => submit(true)}
         />
       )}
+      {bindFor && <BindDeviceDialog client={bindFor} onClose={() => setBindFor(null)} onSaved={reload} />}
       {editFor && (
         <EditClientDialog
           fibrePoints={fibrePoints}
@@ -563,6 +609,76 @@ export default function PppoeClientsView() {
           onDone={reload}
         />
       )}
+    </div>
+  );
+}
+
+/**
+ * Bind a static line to the customer's device. Once bound (and the router has static subnets
+ * set), the IP works only from that device: someone copying the IP gets nothing, and can't
+ * pull the customer's downloads to themselves. Re-bind when the customer's equipment changes.
+ */
+function BindDeviceDialog({ client, onClose, onSaved }: { client: PppoeClient; onClose: () => void; onSaved: () => void }) {
+  const [mac, setMac] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const bind = async (manual: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const res = await api.pppoe.clients.bindDevice(client.id, manual ? mac.trim() : undefined);
+      toast('success', `${client.full_name}: ${res.detail}`);
+      onSaved();
+      onClose();
+    } catch (e) {
+      toast('error', e instanceof ApiError ? e.message : 'Could not bind the device.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-[#141414]/50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="bg-white border border-[#141414] w-full max-w-md" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between p-4 border-b border-[#141414]">
+          <h3 className="font-bold font-mono uppercase text-sm flex items-center gap-2">
+            <Lock className="h-4 w-4" /> Bind device
+          </h3>
+          <button onClick={onClose} className="cursor-pointer"><X className="h-4 w-4" /></button>
+        </div>
+        <div className="p-4 space-y-4 text-sm">
+          <p>
+            <span className="font-bold">{client.full_name}</span> · <span className="font-mono">{client.static_ip}</span>
+            <br />
+            <span className="text-[#141414]/60">
+              Currently {client.static_mac ? <>bound to <span className="font-mono">{client.static_mac}</span></> : 'not bound: the IP works from any device'}.
+            </span>
+          </p>
+          <p className="text-xs text-[#141414]/60">
+            Once bound, only this device can use the IP. Re-bind whenever the customer&apos;s router or CPE is replaced,
+            or they will lose service.
+          </p>
+          <Btn variant="green" onClick={() => bind(false)} disabled={busy}>
+            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Lock className="h-3.5 w-3.5" />}
+            Use the device the router sees now
+          </Btn>
+          <div className="border-t border-[#141414]/15 pt-4">
+            <Field label="Or enter the MAC by hand">
+              <div className="flex gap-2">
+                <input
+                  value={mac}
+                  onChange={(e) => setMac(e.target.value)}
+                  className={`${inputCls} font-mono`}
+                  placeholder="AA:BB:CC:DD:EE:FF"
+                />
+                <Btn variant="outline" onClick={() => bind(true)} disabled={busy || !mac.trim()}>
+                  Bind
+                </Btn>
+              </div>
+            </Field>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

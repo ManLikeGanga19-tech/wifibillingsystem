@@ -208,16 +208,29 @@ class DummyAdapter(ProvisioningAdapter):
         DummyAdapter.calls.append(("suspend_enforcement", tuple(pay_hosts), redirect_url))
         return ProvisionResult(ok=True, message="walled garden enforced")
 
-    def ensure_static_allowlist(self, *, subnets, allowed_ips) -> ProvisionResult:
+    #: Tests set this to drive MAC learning: {ip: mac} "seen in the router's ARP table".
+    arp: dict = {}
+
+    def ensure_static_allowlist(self, *, subnets, allowed_ips, bindings=()) -> ProvisionResult:
         if DummyAdapter.enforcement_fails:
             from .base import ProvisioningError
 
             raise ProvisioningError("dummy router unreachable")
         DummyAdapter.calls.append(("static_allowlist", tuple(subnets), tuple(sorted(allowed_ips))))
+        DummyAdapter.calls.append(
+            ("static_bindings", self.router.pk, tuple(sorted(tuple(b) for b in bindings)))
+        )
         return ProvisionResult(ok=True)
 
+    def learn_mac(self, ip: str) -> str:
+        if DummyAdapter.enforcement_fails:
+            from .base import ProvisioningError
+
+            raise ProvisioningError("dummy router unreachable")
+        return DummyAdapter.arp.get(ip, "")
+
     def ensure_portal_reachable(self, hosts) -> ProvisionResult:
-        DummyAdapter.calls.append(("portal_reachable", tuple(hosts)))
+        DummyAdapter.calls.append(("portal_reachable", self.router.pk, tuple(hosts)))
         return ProvisionResult(ok=True)
 
     # -- Captive portal ---------------------------------------------------
