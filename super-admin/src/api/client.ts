@@ -235,6 +235,44 @@ export interface UnmatchedSuggestion {
   reason: string;
 }
 
+/** One imported M-Pesa / bank statement and how it reconciled. */
+export interface StatementImport {
+  id: number;
+  source: 'mpesa' | 'bank';
+  account_label: string;
+  filename: string;
+  period_start: string | null;
+  period_end: string | null;
+  closing_balance: Money | null;
+  row_count: number;
+  new_rows: number;
+  summary: {
+    matched: number; mismatch: number; unknown: number; ignored: number;
+    open_flags: number; duplicates_skipped: number; owed_to_isps: Money;
+    money_in: Money; money_out: Money; closing_balance: Money | null;
+  };
+  uploaded_by: string;
+  created_at: string;
+}
+
+/** A disagreement between a statement and our books. */
+export interface ReconFlag {
+  id: number;
+  kind: 'missing' | 'mismatch' | 'unknown_in' | 'unknown_out' | 'shortfall';
+  kind_label: string;
+  isp: string;
+  operator_id: number | null;
+  reference: string;
+  amount: Money;
+  detail: string;
+  statement_id: number | null;
+  detected_at: string;
+  resolved_at: string | null;
+  resolved_by: string;
+  resolution_note: string;
+  blocks_withdrawals: boolean;
+}
+
 /** Money credited but held until its provider confirms it (payments.verification). */
 export interface HeldPayment {
   kind: 'stk' | 'c2b';
@@ -459,6 +497,19 @@ export const api = {
     remove: (id: number) => del(`/platform/broadcasts/${id}/`),
   },
   search: (q: string) => get<SearchResults>(`/platform/search/?q=${encodeURIComponent(q)}`),
+
+  /** Statements vs our books (apps.reconciliation). */
+  recon: {
+    statements: () =>
+      get<{ results: StatementImport[]; covered_until: Record<'mpesa' | 'bank', string | null> }>(
+        '/reconciliation/statements/',
+      ),
+    importStatement: (body: { source: 'mpesa' | 'bank'; filename: string; content: string }) =>
+      post<StatementImport>('/reconciliation/statements/', body),
+    flags: () => get<{ results: ReconFlag[] }>('/reconciliation/flags/'),
+    resolve: (id: number, note: string) =>
+      post<ReconFlag>(`/reconciliation/flags/${id}/resolve/`, { note }),
+  },
 
   /** Money held until its provider confirms it; the owner verifies against the statement. */
   held: {

@@ -349,6 +349,17 @@ def request_payout(*, operator, amount: Decimal, user) -> Payout:
     if not operator.has_settlement_account:
         raise WalletError("Add your payout account in Settings before withdrawing.")
 
+    # A payment on this ISP's account disagrees with the M-Pesa/bank statement (missing from
+    # it, or a different amount). Until the platform owner resolves it, no money leaves:
+    # we cannot be sure what they are owed.
+    from apps.reconciliation.engine import blocking_flags
+
+    if blocking_flags(operator).exists():
+        raise WalletError(
+            "Withdrawals are paused while we check a payment on your account against the "
+            "M-Pesa statement. Nothing is lost; we'll resolve it shortly."
+        )
+
     unconfirmed = payout_awaiting_confirmation(operator)
     if unconfirmed is not None:
         raise WalletError(

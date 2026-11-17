@@ -36,6 +36,7 @@ INSTALLED_APPS = [
     "apps.maps",
     "apps.fibre",
     "apps.fleet",
+    "apps.reconciliation",
     "apps.signup",
     "apps.assistant",
     "apps.developer",

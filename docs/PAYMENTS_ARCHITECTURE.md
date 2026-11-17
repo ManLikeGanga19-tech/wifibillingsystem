@@ -47,6 +47,22 @@ was NOT adopted: Safaricom publishes no authoritative list; pull-verification is
 credentials); settlement must match the catalog; flip `available=True` only then.
 Enforced by `tests/test_gateway_conformance.py` and `get_gateway()`.
 
+## Statement reconciliation (2026-11-17)
+
+`apps.reconciliation`, Platform Control > Finance > Reconciliation. The owner imports the
+M-Pesa organisation statement and the I&M bank statement as CSV (no provider statement API).
+Columns are found by name; unreadable files are refused, never half-imported; a file imports
+once (sha256) and overlapping lines are stored once.
+
+Each line is matched by reference AND amount: money in to Transaction (receipt) / C2BPayment
+(TransID), and a receipt-less query-recovered payment only when exactly one candidate exists;
+money out to Payout (transfer reference, net or gross). Provider charges and own-account
+transfers are labelled. A match VERIFIES the payment (releases held money). Flags: MISMATCH,
+UNKNOWN_IN, UNKNOWN_OUT, MISSING (our record not on the statement for its period; cleared
+automatically when a later statement has it), SHORTFALL (closing balance below what we owe
+ISPs). MISSING/MISMATCH against an ISP pause that ISP's withdrawals until the owner resolves
+the flag with a note (audited).
+
 ## Provider abstraction (mirrors the provisioning adapter pattern)
 
 **CollectionProvider** (money in)
