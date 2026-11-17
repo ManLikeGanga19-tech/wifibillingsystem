@@ -47,6 +47,7 @@ export function planToProfile(plan: ApiPlan): BandwidthProfile {
     validityDays: plan.duration_seconds / 86400,
     validityLabel: secondsToValidityLabel(plan.duration_seconds),
     sharedUsersLimit: plan.shared_users,
+    dataCapMb: plan.data_cap_mb,
     description: plan.description || undefined,
     isActive: plan.is_active,
   };
@@ -60,6 +61,7 @@ export function profileToPlan(profile: Omit<BandwidthProfile, 'id'>): Partial<Ap
     download_kbps: labelToKbps(profile.downloadSpeed),
     upload_kbps: labelToKbps(profile.uploadSpeed),
     shared_users: profile.sharedUsersLimit,
+    data_cap_mb: profile.dataCapMb ?? null,
     description: profile.description ?? '',
     is_active: profile.isActive,
   };

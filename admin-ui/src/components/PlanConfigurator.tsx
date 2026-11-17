@@ -40,21 +40,25 @@ export default function PlanConfigurator({
   const [name, setName] = useState('');
   const [downloadSpeed, setDownloadSpeed] = useState('5 Mbps');
   const [uploadSpeed, setUploadSpeed] = useState('2 Mbps');
-  const [price, setPrice] = useState(1.50);
+  const [price, setPrice] = useState(20);
   const [validityDays, setValidityDays] = useState(1);
   const [validityLabel, setValidityLabel] = useState('Daily');
   const [sharedUsersLimit, setSharedUsersLimit] = useState(1);
+  const [dataCapMb, setDataCapMb] = useState<number | null>(null);
+  const [formKey, setFormKey] = useState(0); // remounts the duration/cap controls on reset
   const [description, setDescription] = useState('');
 
   const resetForm = () => {
     setName('');
     setDownloadSpeed('5 Mbps');
     setUploadSpeed('2 Mbps');
-    setPrice(1.5);
+    setPrice(20);
     setValidityDays(1);
     setValidityLabel('Daily');
     setSharedUsersLimit(1);
+    setDataCapMb(null);
     setDescription('');
+    setFormKey((k) => k + 1);
   };
 
   const handleAddSubmit = (e: React.FormEvent) => {
@@ -67,8 +71,9 @@ export default function PlanConfigurator({
       uploadSpeed,
       price,
       validityDays,
-      validityLabel,
+      validityLabel: durationLabel(validityDays),
       sharedUsersLimit,
+      dataCapMb,
       description,
       isActive: true
     });
@@ -289,29 +294,9 @@ export default function PlanConfigurator({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-[#141414]/60 uppercase block">Cycle Days (Validity)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    required
-                    value={validityDays}
-                    onChange={(e) => setValidityDays(Number(e.target.value))}
-                    className="w-full bg-white border border-[#141414] p-2 text-xs rounded-none outline-none text-[#141414]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-[#141414]/60 uppercase block">Cycle Label</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Daily, 3 Hours, Monthly"
-                    value={validityLabel}
-                    onChange={(e) => setValidityLabel(e.target.value)}
-                    className="w-full bg-white border border-[#141414] p-2 text-xs rounded-none outline-none text-[#141414]"
-                  />
-                </div>
+              <div className="grid grid-cols-2 gap-3" key={formKey}>
+                <DurationInput days={validityDays} onChange={setValidityDays} />
+                <DataCapInput mb={dataCapMb} onChange={setDataCapMb} />
               </div>
 
               <div className="space-y-1">
@@ -398,7 +383,7 @@ export default function PlanConfigurator({
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-xs font-bold text-[#141414]/60 uppercase block">Price ($)</label>
+                  <label className="text-xs font-bold text-[#141414]/60 uppercase block">Price (KSh)</label>
                   <input
                     type="number"
                     step="0.01"
@@ -420,28 +405,24 @@ export default function PlanConfigurator({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-[#141414]/60 uppercase block">Validity Index (Days)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    required
-                    value={editingProfile.validityDays}
-                    onChange={(e) => setEditingProfile({...editingProfile, validityDays: Number(e.target.value)})}
-                    className="w-full bg-white border border-[#141414] p-2 text-xs rounded-none outline-none text-[#141414]"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-[#141414]/60 uppercase block">Validity Heading Category</label>
-                  <input
-                    type="text"
-                    required
-                    value={editingProfile.validityLabel}
-                    onChange={(e) => setEditingProfile({...editingProfile, validityLabel: e.target.value})}
-                    className="w-full bg-white border border-[#141414] p-2 text-xs rounded-none outline-none text-[#141414] mt-1"
-                  />
-                </div>
+              <div className="grid grid-cols-2 gap-3" key={editingProfile.id}>
+
+                <DurationInput
+
+                  days={editingProfile.validityDays}
+
+                  onChange={(d) => setEditingProfile({ ...editingProfile, validityDays: d, validityLabel: durationLabel(d) })}
+
+                />
+
+                <DataCapInput
+
+                  mb={editingProfile.dataCapMb}
+
+                  onChange={(mb) => setEditingProfile({ ...editingProfile, dataCapMb: mb })}
+
+                />
+
               </div>
 
               <div className="space-y-1">
@@ -485,6 +466,90 @@ export default function PlanConfigurator({
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+
+// ---- duration + data cap controls ---------------------------------------------------
+// Duration used to be "Cycle Days" in 0.01 steps, which cannot express one hour (1/24 day):
+// the nearest value, 0.04, is 57.6 minutes. A number plus a unit expresses every bundle
+// exactly; it is still stored as days (validityDays) and sent to the API in seconds.
+
+const UNITS = [
+  { key: 'minutes', label: 'Minutes', seconds: 60 },
+  { key: 'hours', label: 'Hours', seconds: 3600 },
+  { key: 'days', label: 'Days', seconds: 86400 },
+  { key: 'weeks', label: 'Weeks', seconds: 604800 },
+  { key: 'months', label: 'Months (30 days)', seconds: 2592000 },
+] as const;
+
+function bestUnit(days: number): { amount: number; unit: (typeof UNITS)[number] } {
+  const secs = Math.round(days * 86400);
+  for (const unit of [...UNITS].reverse()) {
+    if (secs >= unit.seconds && secs % unit.seconds === 0) return { amount: secs / unit.seconds, unit };
+  }
+  return { amount: Math.max(1, Math.round(secs / 60)), unit: UNITS[0] };
+}
+
+export function durationLabel(days: number): string {
+  const { amount, unit } = bestUnit(days);
+  const word = unit.key === 'months' ? 'Month' : unit.label.replace(/s$/, '');
+  return `${amount} ${word}${amount === 1 ? '' : 's'}`;
+}
+
+function DurationInput({ days, onChange }: { days: number; onChange: (days: number) => void }) {
+  const initial = bestUnit(days);
+  const [amount, setAmount] = useState<number>(initial.amount);
+  const [unitKey, setUnitKey] = useState<string>(initial.unit.key);
+  const push = (a: number, key: string) => {
+    const unit = UNITS.find((u) => u.key === key) ?? UNITS[2];
+    if (a > 0) onChange((a * unit.seconds) / 86400);
+  };
+  return (
+    <div className="space-y-1">
+      <label className="text-xs font-bold text-[#141414]/60 uppercase block">Duration *</label>
+      <div className="flex gap-2">
+        <input
+          type="number"
+          min={1}
+          step={1}
+          required
+          value={amount}
+          onChange={(e) => { const a = Math.max(1, Math.floor(Number(e.target.value) || 1)); setAmount(a); push(a, unitKey); }}
+          className="w-16 shrink-0 bg-white border border-[#141414] p-2 text-xs rounded-none outline-none text-[#141414]"
+        />
+        <select
+          value={unitKey}
+          onChange={(e) => { setUnitKey(e.target.value); push(amount, e.target.value); }}
+          className="min-w-0 flex-1 bg-white border border-[#141414] p-2 text-xs rounded-none outline-none text-[#141414]"
+        >
+          {UNITS.map((u) => <option key={u.key} value={u.key}>{u.label}</option>)}
+        </select>
+      </div>
+      <p className="text-[10px] text-[#141414]/50">Customers see: {durationLabel(days)}</p>
+    </div>
+  );
+}
+
+function DataCapInput({ mb, onChange }: { mb: number | null | undefined; onChange: (mb: number | null) => void }) {
+  const [text, setText] = useState(mb ? String(Math.round((mb / 1024) * 100) / 100) : '');
+  return (
+    <div className="space-y-1">
+      <label className="text-xs font-bold text-[#141414]/60 uppercase block">Data cap (GB)</label>
+      <input
+        type="number"
+        min={0}
+        step="0.5"
+        placeholder="Blank = unlimited"
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          const gb = Number(e.target.value);
+          onChange(e.target.value.trim() && gb > 0 ? Math.round(gb * 1024) : null);
+        }}
+        className="w-full bg-white border border-[#141414] p-2 text-xs rounded-none outline-none text-[#141414] placeholder-[#141414]/40"
+      />
     </div>
   );
 }
