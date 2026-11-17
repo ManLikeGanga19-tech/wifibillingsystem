@@ -142,6 +142,14 @@ export default function WalletView({ canWithdraw }: { canWithdraw: boolean }) {
           <div className="bg-white border border-[#141414] p-3.5 col-span-2 md:col-span-1">
             <p className="text-[11px] font-mono uppercase text-[#141414]/60">Available Balance</p>
             <p className="text-xl font-black font-mono mt-1 text-[#228B22]">{fmtKsh(summary.balance)}</p>
+            {Number(summary.pending_verification) > 0 && (
+              <p
+                className="mt-1 text-[11px] font-mono text-[#B8860B]"
+                title="Paid in, but still being confirmed with M-Pesa. It becomes available automatically, usually within minutes."
+              >
+                + {fmtKsh(summary.pending_verification)} being confirmed
+              </p>
+            )}
           </div>
           <div className="bg-white border border-[#141414] p-3.5">
             <p className="text-[11px] font-mono uppercase text-[#141414]/60">Sales This Month</p>

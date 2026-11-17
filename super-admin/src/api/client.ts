@@ -235,6 +235,20 @@ export interface UnmatchedSuggestion {
   reason: string;
 }
 
+/** Money credited but held until its provider confirms it (payments.verification). */
+export interface HeldPayment {
+  kind: 'stk' | 'c2b';
+  id: number;
+  isp: string;
+  amount: Money;
+  reference: string;
+  phone: string;
+  at: string;
+  attempts: number;
+  note: string;
+  gateway: string;
+}
+
 export interface UnmatchedPayment {
   id: number;
   trans_id: string;
@@ -445,6 +459,13 @@ export const api = {
     remove: (id: number) => del(`/platform/broadcasts/${id}/`),
   },
   search: (q: string) => get<SearchResults>(`/platform/search/?q=${encodeURIComponent(q)}`),
+
+  /** Money held until its provider confirms it; the owner verifies against the statement. */
+  held: {
+    list: () => get<{ count: number; results: HeldPayment[] }>('/payments/platform/held/'),
+    verify: (kind: HeldPayment['kind'], id: number, note: string) =>
+      post<{ detail: string }>('/payments/platform/held/verify/', { kind, id, note }),
+  },
 
   /** The unmatched-payments queue: money that landed on a mistyped account number. */
   unmatched: {

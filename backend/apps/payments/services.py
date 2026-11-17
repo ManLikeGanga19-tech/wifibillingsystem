@@ -223,5 +223,9 @@ def mark_reconciled_success(tx: Transaction, query_response: dict) -> None:
         from apps.provisioning.tasks import provision_transaction
 
         credit_sale(tx, settlement=tx.settlement)
+        # This success came FROM the provider's own query, so it is already verified.
+        from .verification import mark_reconciled_verified
+
+        mark_reconciled_verified(tx)
         award_for_transaction(tx)  # loyalty points; idempotent, no-op if programme off
         db_transaction.on_commit(lambda: provision_transaction.delay(tx.id))

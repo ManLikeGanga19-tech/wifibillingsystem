@@ -581,7 +581,8 @@ def restore_if_owed(client: Client) -> None:
 
 
 def record_client_payment(
-    client: Client, amount: Decimal, *, source: str, memo: str = "", restore: bool = True
+    client: Client, amount: Decimal, *, source: str, memo: str = "", restore: bool = True,
+    c2b_payment=None,
 ) -> None:
     """Credit a client's account balance and settle invoices. Also credits the
     ISP's wallet (money is held centrally by the platform).
@@ -599,7 +600,10 @@ def record_client_payment(
         client = Client.objects.select_for_update().get(pk=client.pk)
         client.balance = client.balance + amount
         client.save(update_fields=["balance", "updated_at"])
-        credit_pppoe_payment(client.operator, amount, memo=memo or f"PPPoE {client.account_number}")
+        credit_pppoe_payment(
+            client.operator, amount, memo=memo or f"PPPoE {client.account_number}",
+            c2b_payment=c2b_payment,
+        )
         # The money is banked FIRST and on its own. Restoring needs the router, and if the
         # router is unreachable that must not roll the payment back: the C2B confirmation is
         # already recorded (and replays are ignored), so a rolled-back credit was a customer

@@ -32,6 +32,7 @@ from .services import (
     PayoutReferenceError,
     WalletError,
     mark_payout_paid,
+    pending_verification,
     reject_payout,
     request_payout,
     wallet_balance,
@@ -58,6 +59,8 @@ class WalletSummaryView(APIView):
         return Response(
             {
                 "balance": wallet_balance(operator),
+                # Credited but held until the provider confirms it (payments.verification).
+                "pending_verification": pending_verification(operator),
                 "minimum_payout": MINIMUM_PAYOUT,
                 "month_gross": total(LedgerEntry.Type.SALE),
                 "month_commission": total(LedgerEntry.Type.COMMISSION),

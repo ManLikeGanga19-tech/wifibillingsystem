@@ -43,6 +43,8 @@ from .factories import (
     mpesa_code,
 )
 
+pytestmark = pytest.mark.usefixtures("provider_confirms_instantly")
+
 
 def _parallel(fns):
     barrier = threading.Barrier(len(fns))

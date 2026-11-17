@@ -32,7 +32,7 @@ from .factories import (
     UserFactory,
 )
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("provider_confirms_instantly")]
 
 
 def staff(operator):

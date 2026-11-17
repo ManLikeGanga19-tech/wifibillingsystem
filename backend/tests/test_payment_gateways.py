@@ -25,7 +25,7 @@ from apps.payments.services import process_stk_callback
 
 from .factories import OperatorFactory, PlanFactory, RouterFactory, UserFactory
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("provider_confirms_instantly")]
 
 GATEWAYS_URL = "/api/v1/payments/gateways/"
 

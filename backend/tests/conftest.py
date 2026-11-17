@@ -45,3 +45,25 @@ def operator(db):
 @pytest.fixture
 def router(db, operator):
     return RouterFactory(operator=operator)
+
+
+@pytest.fixture
+def provider_confirms_instantly():
+    """For tests about what happens AFTER money is in (payouts, settlement, fees, MFA...):
+    the provider confirms every payment the moment it is credited, so verified money is
+    withdrawable straight away. The verification rule itself is tested WITHOUT this
+    (tests/test_verified_funds.py), which proves unconfirmed money stays held."""
+    from django.db.models.signals import post_save
+    from django.utils import timezone
+
+    from apps.billing.models import LedgerEntry
+
+    def confirm(sender, instance, created, **kwargs):
+        if created and instance.verified_at is None and instance.entry_type in (
+            LedgerEntry.Type.SALE, LedgerEntry.Type.COMMISSION
+        ):
+            LedgerEntry.objects.filter(pk=instance.pk).update(verified_at=timezone.now())
+
+    post_save.connect(confirm, sender=LedgerEntry, dispatch_uid="tests-provider-confirms")
+    yield
+    post_save.disconnect(sender=LedgerEntry, dispatch_uid="tests-provider-confirms")

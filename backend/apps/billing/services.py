@@ -61,6 +61,27 @@ def withdrawable_balance(operator) -> Decimal:
     """
     return LedgerEntry.objects.filter(
         operator=operator, settlement=Settlement.PLATFORM
+    ).exclude(
+        # Money in that the provider hasn't confirmed yet is HELD, not withdrawable: a
+        # forged "paid" callback must never become cash an ISP can take out. Its commission
+        # is held with it, so the pair nets out until verified.
+        entry_type__in=UNVERIFIED_HOLD_TYPES, verified_at__isnull=True
+    ).aggregate(v=Sum("amount"))["v"] or Decimal("0.00")
+
+
+#: Ledger entries that record money COMING IN from a provider, and so wait for that provider
+#: to confirm it before they count toward what can be withdrawn.
+UNVERIFIED_HOLD_TYPES = (LedgerEntry.Type.SALE, LedgerEntry.Type.COMMISSION)
+
+
+def pending_verification(operator) -> Decimal:
+    """Money in that is credited but still being confirmed with the provider (net of the
+    commission held with it). Shown to the ISP so a held balance is never a mystery."""
+    return LedgerEntry.objects.filter(
+        operator=operator,
+        settlement=Settlement.PLATFORM,
+        entry_type__in=UNVERIFIED_HOLD_TYPES,
+        verified_at__isnull=True,
     ).aggregate(v=Sum("amount"))["v"] or Decimal("0.00")
 
 
@@ -101,15 +122,22 @@ def available_to_withdraw(operator) -> Decimal:
     return max(Decimal("0.00"), withdrawable_balance(operator) - debt(operator))
 
 
-def credit_pppoe_payment(operator, amount: Decimal, *, memo: str = "") -> None:
+def credit_pppoe_payment(
+    operator, amount: Decimal, *, memo: str = "", c2b_payment=None
+) -> None:
     """Credit the ISP wallet for a broadband (C2B) payment. No commission is
     withheld here — the platform charges a flat per-active-user fee monthly
-    instead (charge_pppoe_user_fees)."""
+    instead (charge_pppoe_user_fees).
+
+    Held until the payment is verified with the provider (verified_at copied from the
+    C2B payment if it already is)."""
     LedgerEntry.objects.create(
         operator=operator,
         entry_type=LedgerEntry.Type.SALE,
         amount=Decimal(amount),
         memo=memo or "PPPoE payment",
+        c2b_payment=c2b_payment,
+        verified_at=getattr(c2b_payment, "verified_at", None),
     )
     audit("wallet_pppoe_credited", operator=operator, amount=str(amount))
 

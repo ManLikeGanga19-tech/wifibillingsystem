@@ -26,6 +26,27 @@ RECONCILE (platform float view)
 Money never touches an ISP directly. Aggregation touches CBK/PSP rules — I&M
 partnership helps formalise; raise with I&M.
 
+## Verified funds (every gateway, 2026-11-17)
+
+A callback ("paid") credits the wallet and connects the customer at once, but the credit is
+HELD (LedgerEntry.verified_at is null; withdrawable_balance excludes it) until confirmed:
+
+- by the gateway itself, asked by us with our credentials (`gateway.verify`): Daraja STK
+  Push query for hotspot sales; Daraja Transaction Status for paybill (C2B), which needs
+  `DARAJA_INITIATOR_NAME` + `DARAJA_SECURITY_CREDENTIAL` and verifies only on an exact
+  receipt + amount + Completed match;
+- or by the platform owner against the statement (Platform Control > Finance > Held), audited.
+
+A provider "not paid" verdict reverses the credit (negative SALE, revenue nets to zero),
+gives back a direct sale's accrued commission, cuts the session, and alerts.
+`payments.verification`, beat `verify-unverified-payments` (2 min). Callback IP allowlisting
+was NOT adopted: Safaricom publishes no authoritative list; pull-verification is the control.
+
+**The bar for any gateway** (Kopo Kopo, Pesapal, Paystack, DPO, bank...): implement
+`charge`, an authenticated `parse_webhook`, and `verify` (server-side query with our own
+credentials); settlement must match the catalog; flip `available=True` only then.
+Enforced by `tests/test_gateway_conformance.py` and `get_gateway()`.
+
 ## Provider abstraction (mirrors the provisioning adapter pattern)
 
 **CollectionProvider** (money in)

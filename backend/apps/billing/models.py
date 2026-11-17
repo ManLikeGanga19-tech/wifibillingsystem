@@ -67,6 +67,22 @@ class LedgerEntry(OperatorOwnedModel):
         on_delete=models.PROTECT,
         related_name="ledger_entries",
     )
+    # The paybill (C2B) payment a broadband credit came from, so it can be verified with the
+    # provider and traced back to the M-Pesa transaction.
+    c2b_payment = models.ForeignKey(
+        "payments.C2BPayment",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="ledger_entries",
+    )
+    # MONEY IN IS NOT WITHDRAWABLE UNTIL THE PROVIDER CONFIRMS IT. A SALE (and the commission
+    # withheld on it) is credited the moment a callback says "paid", so the customer gets
+    # online at once; but a callback can be forged, so the credit only becomes withdrawable
+    # when we have asked the provider ourselves (payments.verification) or the platform owner
+    # has matched it to the statement. Null = not yet verified. Other entry types (fees,
+    # payouts, adjustments) are our own bookkeeping and don't need it.
+    verified_at = models.DateTimeField(null=True, blank=True, db_index=True)
     # For periodic fees: "YYYY-MM" — uniqueness guard against double-charging a month
     period = models.CharField(max_length=7, blank=True)
     memo = models.CharField(max_length=200, blank=True)

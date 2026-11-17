@@ -26,7 +26,7 @@ from apps.core.permissions import (
     TenantIsOperational,
 )
 from apps.core.public import PublicAPIView, PublicEndpointMixin
-from apps.core.schema import OBJECT_RESPONSE
+from apps.core.schema import OBJECT_REQUEST, OBJECT_RESPONSE
 from apps.core.tenancy import acting_tenant
 from apps.core.viewsets import TenantReadOnlyViewSet
 from apps.provisioning.models import Session
@@ -258,6 +258,97 @@ class C2BValidationView(View):
             return JsonResponse({"ResultCode": "0", "ResultDesc": "Accepted"})
         # C2B00012 = invalid account number
         return JsonResponse({"ResultCode": "C2B00012", "ResultDesc": "Invalid account number"})
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class C2BStatusResultView(View):
+    """Daraja's asynchronous answer to a Transaction Status query (paybill verification).
+    Token-protected like every Daraja callback; always 200 so Daraja doesn't retry-storm.
+    It can only ever VERIFY (release) a payment on an exact match, never create money."""
+
+    def post(self, request, token):
+        if not _token_ok(token):
+            raise Http404
+        from .verification import apply_c2b_status_result
+
+        try:
+            apply_c2b_status_result(json.loads(request.body.decode("utf-8")))
+        except Exception:
+            logger.exception("C2B status result crashed; payment stays held")
+        return JsonResponse({"ResultCode": 0, "ResultDesc": "Accepted"})
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class C2BStatusTimeoutView(View):
+    """Daraja could not answer in time. Nothing to do: the payment stays held and the
+    verification sweep asks again."""
+
+    def post(self, request, token):
+        if not _token_ok(token):
+            raise Http404
+        logger.warning("C2B status query timed out; will retry")
+        return JsonResponse({"ResultCode": 0, "ResultDesc": "Accepted"})
+
+
+class HeldPaymentsView(APIView):
+    """Platform Control: money credited but still HELD because its provider hasn't confirmed
+    it yet, across every ISP. The owner verifies these against the statement."""
+
+    permission_classes = [IsPlatformStaff]
+
+    @extend_schema(responses=OBJECT_RESPONSE, summary="Payments held for verification")
+    def get(self, request):
+        stk = [
+            {
+                "kind": "stk", "id": t.pk, "isp": t.operator.name, "amount": t.amount,
+                "reference": t.mpesa_receipt or t.checkout_request_id, "phone": t.phone,
+                "at": t.created_at, "attempts": t.verification_attempts,
+                "note": t.verification_note, "gateway": t.gateway,
+            }
+            for t in Transaction.objects.filter(
+                status__in=Transaction.SUCCESS_STATUSES, verified_at__isnull=True
+            ).select_related("operator").order_by("created_at")[:200]
+        ]
+        c2b = [
+            {
+                "kind": "c2b", "id": p.pk, "isp": p.operator.name if p.operator else "",
+                "amount": p.amount, "reference": p.trans_id, "phone": p.msisdn,
+                "at": p.received_at, "attempts": p.verification_attempts,
+                "note": p.verification_note, "gateway": "paybill",
+            }
+            for p in C2BPayment.objects.filter(
+                verified_at__isnull=True, status=C2BPayment.Status.MATCHED,
+                method=C2BPayment.Method.PAYBILL,
+            ).select_related("operator").order_by("received_at")[:200]
+        ]
+        rows = sorted(stk + c2b, key=lambda r: r["at"])
+        return Response({"count": len(rows), "results": rows})
+
+
+class VerifyHeldPaymentView(APIView):
+    """The platform OWNER confirms a held payment against the statement (audited)."""
+
+    permission_classes = [IsPlatformOwner]
+
+    @extend_schema(request=OBJECT_REQUEST, responses=OBJECT_RESPONSE,
+                   summary="Verify a held payment against the statement")
+    def post(self, request):
+        from .verification import VerificationError, manually_verify
+
+        try:
+            pk = int(request.data.get("id"))
+        except (TypeError, ValueError):
+            return Response({"detail": "Which payment?"}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            result = manually_verify(
+                kind=str(request.data.get("kind", "")), pk=pk, actor=request.user,
+                note=str(request.data.get("note", "")),
+            )
+        except VerificationError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except (Transaction.DoesNotExist, C2BPayment.DoesNotExist):
+            return Response({"detail": "No such payment."}, status=status.HTTP_404_NOT_FOUND)
+        return Response({"detail": "Verified." if result == "verified" else "Already verified."})
 
 
 class UnmatchedPaymentsView(APIView):

@@ -690,6 +690,8 @@ export interface PlatformOverview {
 
 export interface WalletSummary {
   balance: string | number;
+  /** Credited but held until the payment provider confirms it; not yet withdrawable. */
+  pending_verification: string | number;
   minimum_payout: string | number;
   month_gross: string | number;
   month_commission: string | number;

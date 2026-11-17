@@ -32,7 +32,7 @@ from apps.core.settlement import MAX_ATTEMPTS, MAX_CHANGE_ATTEMPTS
 
 from .factories import OperatorFactory, PppoeClientFactory, UserFactory, mpesa_code
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("provider_confirms_instantly")]
 
 SET = "/api/v1/operator/settlement/"
 CONFIRM = "/api/v1/operator/settlement/confirm/"

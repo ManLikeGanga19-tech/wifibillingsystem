@@ -31,7 +31,7 @@ from apps.core.models import Operator
 
 from .factories import OperatorFactory, UserFactory, enrol_mfa, mfa_code, mpesa_code
 
-pytestmark = pytest.mark.django_db
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("provider_confirms_instantly")]
 
 SETUP = "/api/v1/auth/mfa/setup/"
 CONFIRM = "/api/v1/auth/mfa/confirm/"
