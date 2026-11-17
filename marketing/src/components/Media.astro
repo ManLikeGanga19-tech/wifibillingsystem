@@ -44,8 +44,14 @@ const isPhone = slot.frame === 'phone';
     <figure class={`m-0 ${className}`}>
       <div class="mx-auto w-full max-w-[280px]">
         <div class="rounded-[2.3rem] border-[6px] border-ink bg-ink p-1.5 shadow-[0_10px_40px_rgba(20,20,20,0.25)]">
-          <div class="relative overflow-hidden rounded-[1.7rem] bg-black">
+          <div
+            class="relative overflow-hidden rounded-[1.7rem] bg-black"
+            style={`aspect-ratio: ${slot.aspect}`}
+          >
             <div class="absolute left-1/2 top-2 z-10 h-1.5 w-14 -translate-x-1/2 rounded-full bg-white/25" />
+            {/* The box holds the recording's exact shape before a byte of video arrives, and
+                the poster shows the portal at once — on slow mobile data the phone used to
+                sit as a collapsed black bar until the clip loaded. */}
             <video
               src={src}
               poster={hasPoster ? poster : undefined}
@@ -53,9 +59,9 @@ const isPhone = slot.frame === 'phone';
               muted
               loop
               playsinline
-              preload="metadata"
+              preload={eager ? 'auto' : 'metadata'}
               aria-label={slot.caption}
-              class="block h-auto w-full"
+              class="block h-full w-full object-cover"
             />
           </div>
         </div>
@@ -72,7 +78,10 @@ const isPhone = slot.frame === 'phone';
           <img
             src={src}
             alt={slot.caption}
+            width="1600"
+            height="1000"
             loading={eager ? 'eager' : 'lazy'}
+            fetchpriority={eager ? 'high' : 'auto'}
             decoding="async"
             class="h-full w-full object-cover object-top"
           />
