@@ -27,6 +27,16 @@ def _branding_for(operator) -> Branding:
     return branding
 
 
+def support_contact(operator) -> tuple[str, str]:
+    """(phone, email) a stuck customer should contact: THIS ISP's support line from
+    Settings > Branding, falling back to the ISP's own account contact so the paywall always
+    has a number to call. Always the operator's own: never another ISP's, never ours."""
+    b = _branding_for(operator)
+    phone = (b.support_phone or operator.contact_phone or "").strip()
+    email = (b.support_email or operator.contact_email or "").strip()
+    return phone, email
+
+
 def _as_dict(b: Branding) -> dict:
     return {
         "display_name": b.display_name,
@@ -214,6 +224,7 @@ class PublicBrandingView(PublicAPIView):
                 }
             )
         b = _branding_for(operator)
+        support_phone, support_email = support_contact(operator)
         return Response(
             {
                 "name_for_customers": b.name_for_customers,
@@ -221,8 +232,10 @@ class PublicBrandingView(PublicAPIView):
                 "logo": b.logo,
                 "primary_color": b.primary_color,
                 "accent_color": b.accent_color,
-                "support_phone": b.support_phone,
-                "support_email": b.support_email,
+                # What the paywall shows a customer who can't connect: the ISP's support
+                # line, or their account contact if they haven't set one.
+                "support_phone": support_phone,
+                "support_email": support_email,
                 "portal_template": b.portal_template,
                 "background_image": b.background_image,
                 "portal_language": b.portal_language,

@@ -647,8 +647,14 @@ class SuspendedNoticeView(PublicAPIView):
         # client's globally-unique account number. That account number is the only
         # thing that routes the money to the right ISP and the right subscriber, and
         # it is exactly what the C2B matcher is built to receive.
+        from apps.core.branding_views import support_contact
+
+        support_phone, support_email = support_contact(operator)
         body = {
             "provider": operator.name,
+            # Who a cut-off customer calls if paying didn't bring them back.
+            "support_phone": support_phone,
+            "support_email": support_email,
             "paybill": settings.DARAJA_SHORTCODE or None,
             "how_to_pay": (
                 "Go to M-Pesa → Lipa na M-Pesa → Pay Bill. Enter the paybill number, "

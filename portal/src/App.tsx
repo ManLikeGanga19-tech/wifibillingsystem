@@ -17,6 +17,7 @@ import {
 import { getCaptiveParams, getManageToken, readPending, submitRouterLogin, writeManage, writePending } from './captive';
 import { resolveTemplate, templateVars } from './templates';
 import DevicePanel, { ManageScreen } from './DevicePanel';
+import { SupportContext, SupportLine, prettyPhone, telHref } from './support';
 import { recoverDevices } from './api/client';
 import { formatCountdown, formatDuration, formatExpiry, formatKsh, formatSpeed, isValidKenyanPhone } from './format';
 
@@ -217,6 +218,7 @@ export default function App() {
   } as React.CSSProperties;
 
   return (
+    <SupportContext.Provider value={{ phone: brand?.support_phone || '', email: brand?.support_email || '' }}>
     <div
       className="min-h-screen flex flex-col items-center px-4 py-6"
       style={{ ...themeVars, background: 'var(--pt-bg)' }}
@@ -340,9 +342,10 @@ export default function App() {
                 <RefreshCw className="h-4 w-4" /> Retry connection
               </button>
               <p className="text-xs text-[#141414]/50 leading-relaxed">
-                No need to pay again. If it still doesn&apos;t connect, show this screen to
-                the WiFi operator — your receipt above proves your payment.
+                No need to pay again. If it still doesn&apos;t connect, call support. Your
+                receipt above proves your payment.
               </p>
+              <SupportLine prominent />
             </div>
           </Card>
         )}
@@ -380,6 +383,7 @@ export default function App() {
               <XCircle className="h-12 w-12 text-[#B22222]" />
               <h2 className="font-bold text-lg">Payment not completed</h2>
               <p className="text-sm text-[#141414]/70 leading-relaxed">{stage.reason}</p>
+              <SupportLine prompt="Paid but still not connected?" />
               <button
                 onClick={() => setStage({ kind: 'browse' })}
                 className="mt-2 w-full bg-[#141414] text-[#E4E3E0] font-bold py-3.5 flex items-center justify-center gap-2 active:opacity-80"
@@ -391,14 +395,22 @@ export default function App() {
         )}
       </main>
 
-      <footer className="w-full max-w-md text-center text-xs mt-8 opacity-60" style={{ color: 'var(--pt-header-fg)' }}>
-        {brand?.support_phone || brand?.support_email ? (
-          <>Need help? Call <b>{brand.support_phone || brand.support_email}</b></>
+      <footer className="w-full max-w-md text-center text-xs mt-8" style={{ color: 'var(--pt-header-fg)' }}>
+        {brand?.support_phone ? (
+          <>
+            <span className="opacity-70">Trouble connecting? </span>
+            <a href={telHref(brand.support_phone)} className="font-bold underline underline-offset-2 whitespace-nowrap">
+              Call {brand.name_for_customers || 'support'} · {prettyPhone(brand.support_phone)}
+            </a>
+          </>
+        ) : brand?.support_email ? (
+          <span className="opacity-70">Need help? Email <b>{brand.support_email}</b></span>
         ) : (
-          'Need help? Talk to the site attendant or call your provider.'
+          <span className="opacity-60">Need help? Talk to the site attendant or call your provider.</span>
         )}
       </footer>
     </div>
+    </SupportContext.Provider>
   );
 }
 
@@ -452,6 +464,7 @@ function PlanList({
         <button onClick={onRetry} className="mt-3 w-full bg-[#141414] text-[#E4E3E0] font-bold py-3">
           Retry
         </button>
+        <div className="mt-3"><SupportLine /></div>
       </Card>
     );
   if (plans === null)
@@ -494,6 +507,7 @@ function PlanList({
             No plans available. Please connect to the WiFi network first, then open this
             page from the login screen.
           </p>
+          <div className="mt-3"><SupportLine /></div>
         </Card>
       )}
     </div>
@@ -552,6 +566,7 @@ function PhoneEntry({
         className="w-full border border-[#141414] p-3.5 text-lg tracking-wide outline-none focus:bg-[#f8f8f6]"
       />
       {error && <p className="text-sm text-[#B22222] mt-2">{error}</p>}
+      {error && <div className="mt-2"><SupportLine /></div>}
       <button
         onClick={submit}
         disabled={!valid || busy}
@@ -784,6 +799,7 @@ function VoucherForm({
         className="w-full border border-[#141414] p-3.5 text-lg tracking-[0.2em] font-mono uppercase outline-none focus:bg-[#f8f8f6]"
       />
       {error && <p className="text-sm text-[#B22222] mt-2">{error}</p>}
+      {error && <div className="mt-2"><SupportLine /></div>}
       <button
         onClick={submit}
         disabled={code.trim().length < 4 || busy}

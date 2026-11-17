@@ -162,7 +162,8 @@ export default function BrandingPanel() {
             </Field>
           </div>
           <p className="mt-2 text-[11px] font-mono text-[#141414]/50">
-            Shown to a customer on the captive portal when they need help.
+            Shown on your hotspot payment page as a tap-to-call &ldquo;Trouble connecting?&rdquo; line, and on the
+            pay-to-reconnect page. Leave the phone blank and customers see your account contact number instead.
           </p>
         </Panel>
 
