@@ -146,6 +146,15 @@ class Payout(OperatorOwnedModel):
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [
+            # One transfer settles one payout. The reference is the only proof money left
+            # our account, so the same M-Pesa/bank code on two payouts is always an error.
+            models.UniqueConstraint(
+                fields=["mpesa_reference"],
+                condition=~models.Q(mpesa_reference=""),
+                name="payout_unique_transfer_reference",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.operator.slug} payout KSh {self.amount} [{self.status}]"

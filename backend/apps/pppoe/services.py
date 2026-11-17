@@ -563,9 +563,32 @@ def _owed_restore(client: Client) -> bool:
     return last != "manual"
 
 
-def record_client_payment(client: Client, amount: Decimal, *, source: str, memo: str = "") -> None:
+def restore_if_owed(client: Client) -> None:
+    """After a payment has COMMITTED: put the line back on if it was suspended for not
+    paying and is now paid up. Best-effort; the enforcement reconciler retries a router that
+    can't be reached. Never call this inside the transaction that banks the money: a router
+    switched on for a payment that then rolls back is free internet."""
+    client = Client.objects.select_related("router", "plan", "operator").get(pk=client.pk)
+    if not _owed_restore(client):
+        return
+    try:
+        restore_client(client)
+    except Exception:
+        logger.warning(
+            "Client %s paid but the router could not be reached to restore them; "
+            "the enforcement reconciler will retry", client.pk,
+        )
+
+
+def record_client_payment(
+    client: Client, amount: Decimal, *, source: str, memo: str = "", restore: bool = True
+) -> None:
     """Credit a client's account balance and settle invoices. Also credits the
-    ISP's wallet (money is held centrally by the platform)."""
+    ISP's wallet (money is held centrally by the platform).
+
+    restore=False is for callers that bank the payment inside a LARGER transaction (the
+    C2B record + this credit must commit together): they call restore_if_owed() themselves
+    once that transaction has committed."""
     from apps.billing.services import credit_pppoe_payment
 
     if amount <= 0:
@@ -583,14 +606,8 @@ def record_client_payment(client: Client, amount: Decimal, *, source: str, memo:
         # who paid, stayed cut off, and had no record of it. The restore is attempted right
         # after; if it fails, the enforcement reconciler retries it every few minutes.
         apply_payment_to_invoices(client, restore=False)
-    if _owed_restore(client):
-        try:
-            restore_client(client)
-        except Exception:
-            logger.warning(
-                "Client %s paid but the router could not be reached to restore them; "
-                "the enforcement reconciler will retry", client.pk,
-            )
+    if restore:
+        restore_if_owed(client)
     audit("pppoe_payment_recorded", operator=client.operator, target=client,
           amount=str(amount), source=source)
     _emit(client.operator, "payment.received",

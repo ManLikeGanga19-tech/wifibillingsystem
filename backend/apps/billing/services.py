@@ -1,6 +1,7 @@
 """Wallet operations. Every function here is money-critical: atomic, idempotent,
 and audited."""
 
+import re
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import IntegrityError
@@ -17,6 +18,37 @@ MINIMUM_PAYOUT = Decimal("100.00")
 
 class WalletError(Exception):
     pass
+
+
+class PayoutReferenceError(WalletError):
+    """The transfer reference typed when recording a payout is malformed or already used."""
+
+
+#: An M-Pesa transaction code: 10 characters, letters and digits, starting with a letter
+#: (e.g. SLK4H7XQ2B). Covers B2C (to a phone) and B2B (to a paybill).
+_MPESA_CODE = re.compile(r"^[A-Z][A-Z0-9]{9}$")
+#: A bank / Pesalink / RTGS reference: free-form across banks, so only sanity-checked.
+_BANK_REF = re.compile(r"^[A-Z0-9][A-Z0-9/\-]{3,39}$")
+
+
+def normalize_payout_reference(reference: str, method: str) -> str:
+    """Canonical form of the reference proving a payout was actually sent.
+
+    It is the only evidence that money left our account for this payout, so it must look
+    like a real transfer code and can never be shared by two payouts (see mark_payout_paid
+    and the DB constraint): one M-Pesa transfer cannot settle two withdrawals."""
+    ref = (reference or "").strip().upper().replace(" ", "")
+    if method in (Payout.Method.MPESA, Payout.Method.PAYBILL):
+        if not _MPESA_CODE.match(ref):
+            raise PayoutReferenceError(
+                "Enter the 10-character M-Pesa transaction code from the transfer, "
+                "e.g. SLK4H7XQ2B."
+            )
+    elif not _BANK_REF.match(ref):
+        raise PayoutReferenceError(
+            "Enter the bank / Pesalink reference for the transfer (4-40 letters or digits)."
+        )
+    return ref
 
 
 def withdrawable_balance(operator) -> Decimal:
@@ -393,38 +425,60 @@ def payout_quote(operator, amount: Decimal) -> dict:
 
 
 def mark_payout_paid(payout: Payout, *, by, mpesa_reference: str) -> Payout:
-    if payout.status != Payout.Status.REQUESTED:
-        raise WalletError(f"Payout is already {payout.status}.")
-    payout.status = Payout.Status.PAID
-    payout.processed_by = by
-    payout.processed_at = timezone.now()
-    payout.mpesa_reference = mpesa_reference
-    payout.save(
-        update_fields=["status", "processed_by", "processed_at", "mpesa_reference", "updated_at"]
-    )
-    audit("payout_paid", operator=payout.operator, actor=by, target=payout, ref=mpesa_reference)
-    return payout
+    """Record that a requested payout was actually sent, with the transfer's reference.
+
+    The status check happens UNDER A ROW LOCK. Without it, "paid" racing "reject" (two
+    tabs, a double click) could both pass the check: the payout ends up paid AND its funds
+    credited back to the wallet, money the ISP could then withdraw a second time."""
+    with db_transaction.atomic():
+        locked = Payout.objects.select_for_update().get(pk=payout.pk)
+        if locked.status != Payout.Status.REQUESTED:
+            raise WalletError(f"Payout is already {locked.status}.")
+        ref = normalize_payout_reference(mpesa_reference, locked.method)
+        if Payout.objects.filter(mpesa_reference=ref).exclude(pk=locked.pk).exists():
+            raise PayoutReferenceError(
+                f"{ref} is already recorded on another payout. One transfer can only settle "
+                "one withdrawal: check the code against your statement."
+            )
+        locked.status = Payout.Status.PAID
+        locked.processed_by = by
+        locked.processed_at = timezone.now()
+        locked.mpesa_reference = ref
+        locked.save(
+            update_fields=[
+                "status", "processed_by", "processed_at", "mpesa_reference", "updated_at"
+            ]
+        )
+    audit("payout_paid", operator=locked.operator, actor=by, target=locked, ref=ref,
+          amount=str(locked.amount), net=str(locked.net_amount))
+    return locked
 
 
 def reject_payout(payout: Payout, *, by, note: str) -> Payout:
-    """Rejecting returns the held funds to the wallet."""
-    if payout.status != Payout.Status.REQUESTED:
-        raise WalletError(f"Payout is already {payout.status}.")
+    """Rejecting returns the held funds to the wallet: EXACTLY ONCE.
+
+    The status check and the refund happen under one row lock. Without it two rejects at
+    the same instant each saw "requested" and each credited the full amount back, money
+    created from nothing that the ISP could withdraw."""
     with db_transaction.atomic():
-        payout.status = Payout.Status.REJECTED
-        payout.processed_by = by
-        payout.processed_at = timezone.now()
-        payout.note = note
-        payout.save(update_fields=["status", "processed_by", "processed_at", "note", "updated_at"])
+        locked = Payout.objects.select_for_update().get(pk=payout.pk)
+        if locked.status != Payout.Status.REQUESTED:
+            raise WalletError(f"Payout is already {locked.status}.")
+        locked.status = Payout.Status.REJECTED
+        locked.processed_by = by
+        locked.processed_at = timezone.now()
+        locked.note = note
+        locked.save(update_fields=["status", "processed_by", "processed_at", "note", "updated_at"])
         LedgerEntry.objects.create(
-            operator=payout.operator,
+            operator=locked.operator,
             entry_type=LedgerEntry.Type.ADJUSTMENT,
-            amount=payout.amount,
-            payout=payout,
+            amount=locked.amount,
+            payout=locked,
             memo=f"Payout rejected: {note}"[:200],
         )
-    audit("payout_rejected", operator=payout.operator, actor=by, target=payout, note=note)
-    return payout
+    audit("payout_rejected", operator=locked.operator, actor=by, target=locked, note=note,
+          amount=str(locked.amount))
+    return locked
 
 
 def adjust_wallet(operator, *, amount: Decimal, reason: str, actor) -> LedgerEntry:

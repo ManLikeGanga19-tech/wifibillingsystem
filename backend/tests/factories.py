@@ -169,3 +169,12 @@ def mfa_code(secret: str) -> str:
     import pyotp
 
     return pyotp.TOTP(secret).now()
+
+
+_mpesa_codes = __import__("itertools").count(1)
+
+
+def mpesa_code() -> str:
+    """A fresh, valid-looking M-Pesa transaction code (10 chars, letter first). Payout
+    references must be unique, so every recorded transfer in a test needs its own."""
+    return f"QGH{next(_mpesa_codes):07d}"

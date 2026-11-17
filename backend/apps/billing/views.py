@@ -29,6 +29,7 @@ from .models import LedgerEntry, Payout
 from .serializers import LedgerEntrySerializer, PayoutSerializer, WithdrawSerializer
 from .services import (
     MINIMUM_PAYOUT,
+    PayoutReferenceError,
     WalletError,
     mark_payout_paid,
     reject_payout,
@@ -207,6 +208,8 @@ class PlatformPayoutViewSet(viewsets.ReadOnlyModelViewSet):
             )
         try:
             payout = mark_payout_paid(self.get_object(), by=request.user, mpesa_reference=ref)
+        except PayoutReferenceError as exc:
+            return Response({"mpesa_reference": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         except WalletError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
         return Response(PayoutSerializer(payout).data)

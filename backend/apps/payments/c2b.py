@@ -63,23 +63,47 @@ def process_c2b_confirmation(payload: dict) -> C2BPayment | None:
     else:
         status = C2BPayment.Status.UNMATCHED
 
+    from apps.pppoe.services import record_client_payment, restore_if_owed
+
+    fields = dict(
+        trans_id=trans_id,
+        bill_ref=bill_ref,
+        msisdn=str(payload.get("MSISDN", ""))[:15],
+        amount=amount,
+        first_name=str(payload.get("FirstName", ""))[:60],
+        raw_payload=payload,
+        platform_cost=collection_cost(amount),
+    )
+    credit = bool(client) and not held
     try:
+        # ONE transaction: the payment record and the customer's credit commit together, or
+        # neither does. Before, the record committed first; if crediting then failed, the
+        # payment sat MATCHED but uncredited, and Safaricom's retry was ignored as a
+        # duplicate: the customer paid and the money was never applied.
         with db_transaction.atomic():
             payment = C2BPayment.objects.create(
-                trans_id=trans_id,
-                bill_ref=bill_ref,
-                msisdn=str(payload.get("MSISDN", ""))[:15],
-                amount=amount,
-                first_name=str(payload.get("FirstName", ""))[:60],
                 operator=client.operator if client else None,
                 client=client,
                 status=status,
-                raw_payload=payload,
-                platform_cost=collection_cost(amount),
+                **fields,
             )
-    except IntegrityError:
-        # concurrent duplicate confirmation
-        return C2BPayment.objects.filter(trans_id=trans_id).first()
+            if credit:
+                record_client_payment(
+                    client, amount, source="c2b", memo=f"M-Pesa {trans_id}", restore=False
+                )
+    except IntegrityError as exc:
+        # A concurrent duplicate confirmation: the first one already recorded (and credited)
+        # it. If no such record exists, the integrity error came from somewhere else, and
+        # the payment must be parked, not dropped.
+        existing = C2BPayment.objects.filter(trans_id=trans_id).first()
+        if existing is not None:
+            return existing
+        return _park_for_review(trans_id, fields, client, exc)
+    except Exception as exc:
+        # Crediting failed and everything rolled back. The money has still left the
+        # customer's M-Pesa, so it must never just vanish: record it UNMATCHED (no credit),
+        # where it lands in the platform's review queue to be applied by hand.
+        return _park_for_review(trans_id, fields, client, exc)
 
     if held:
         logger.warning(
@@ -87,11 +111,26 @@ def process_c2b_confirmation(payload: dict) -> C2BPayment | None:
             trans_id, amount, client.operator.slug,
         )
     elif client:
-        from apps.pppoe.services import record_client_payment
-
-        record_client_payment(client, amount, source="c2b", memo=f"M-Pesa {trans_id}")
+        # Only now that the money is committed may the router switch the line back on.
+        restore_if_owed(client)
     else:
         logger.warning("C2B %s: no client for account %r", trans_id, bill_ref)
+    return payment
+
+
+def _park_for_review(trans_id, fields, client, exc) -> C2BPayment:
+    """Record a payment we could not auto-credit as UNMATCHED (no credit applied), so it
+    lands in the platform's review queue to be applied by hand instead of vanishing."""
+    logger.exception("C2B %s: crediting failed; parked for review", trans_id)
+    payment, _ = C2BPayment.objects.get_or_create(
+        trans_id=trans_id,
+        defaults={
+            **fields,
+            "operator": client.operator if client else None,
+            "status": C2BPayment.Status.UNMATCHED,
+            "note": f"Auto-credit failed ({type(exc).__name__}); apply by hand."[:200],
+        },
+    )
     return payment
 
 
@@ -102,7 +141,7 @@ def release_held_payments(operator) -> int:
     Idempotent: a payment can only leave HELD once, so re-running credits nothing
     twice.
     """
-    from apps.pppoe.services import record_client_payment
+    from apps.pppoe.services import record_client_payment, restore_if_owed
 
     released = 0
     held = C2BPayment.objects.select_related("client").filter(
@@ -121,9 +160,11 @@ def release_held_payments(operator) -> int:
             row.status = C2BPayment.Status.MATCHED
             row.save(update_fields=["status"])
             record_client_payment(
-                row.client, row.amount, source="c2b", memo=f"M-Pesa {row.trans_id} (released)"
+                row.client, row.amount, source="c2b",
+                memo=f"M-Pesa {row.trans_id} (released)", restore=False,
             )
             released += 1
+        restore_if_owed(row.client)  # after the commit, never inside it
     if released:
         logger.info("Released %s held payment(s) for %s", released, operator.slug)
     return released
@@ -195,7 +236,7 @@ def resolve_unmatched_payment(payment, client, *, actor=None):
     payment would have been — resolution corrects the routing, it does not bypass the
     money gate.
     """
-    from apps.pppoe.services import record_client_payment
+    from apps.pppoe.services import record_client_payment, restore_if_owed
 
     with db_transaction.atomic():
         row = C2BPayment.objects.select_for_update().get(pk=payment.pk)
@@ -212,7 +253,10 @@ def resolve_unmatched_payment(payment, client, *, actor=None):
             record_client_payment(
                 client, row.amount, source="c2b-resolved",
                 memo=f"M-Pesa {row.trans_id} (account was mistyped '{row.bill_ref}')",
+                restore=False,
             )
+    if not held:
+        restore_if_owed(client)  # after the commit, never inside it
 
     audit(
         "c2b_payment_resolved",
