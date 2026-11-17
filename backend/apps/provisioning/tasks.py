@@ -437,6 +437,7 @@ def heal_router_enforcement():
             continue
         try:
             ensure_portal_reachable(router)
+            _ensure_router_portal(router)
             if router.id in pppoe_router_ids:
                 get_adapter(router).ensure_pppoe_mss_clamp()
             if router.id in line_router_ids:
@@ -447,6 +448,27 @@ def heal_router_enforcement():
         except Exception:
             logger.warning("enforcement heal: %s unreachable", router.name)
     return healed
+
+
+def _ensure_router_portal(router) -> None:
+    """Make the router's captive-portal redirect point at ITS OWN ISP's payment wall.
+
+    The address is derived from router.operator every time, never copied from anywhere
+    else, so a router can only ever send customers to the ISP that owns it. This is what
+    repairs a router whose login page still names an old or wrong address (one set up under
+    another operator, an old subdomain, or the pre-/portal root that showed a login page)."""
+    from apps.core.domains import portal_url_for
+
+    from .adapters import get_adapter
+    from .models import Router
+
+    url = portal_url_for(router.operator)
+    result = get_adapter(router).push_portal(url)
+    Router.objects.filter(pk=router.pk).update(
+        portal_url=url, portal_synced_at=timezone.now(), portal_sync_error=""
+    )
+    if "already" not in (result.message or ""):
+        logger.warning("router %s re-pointed to %s", router.name, url)
 
 
 @shared_task

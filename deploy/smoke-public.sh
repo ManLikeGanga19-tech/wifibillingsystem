@@ -36,6 +36,24 @@ check "api health"                "https://api.$DOMAIN/api/v1/health/"       200
 check "NEW tenant console (TLS)"  "https://$probe.$DOMAIN/"                  200
 check "NEW tenant api (TLS)"      "https://$probe.$DOMAIN/api/v1/health/"    200
 
+# The hotspot payment wall. A customer's phone is sent to <isp>/portal/; it must be the
+# PORTAL (not the console's login page), and its script must arrive as JavaScript (when the
+# portal was built for "/", its /assets/* went to the console and the page never started).
+portal_html=$(curl -sS -m 15 "https://$probe.$DOMAIN/portal/" 2>/dev/null || true)
+portal_js=$(printf '%s' "$portal_html" | grep -oE '/portal/assets/[^"]+\.js' | head -1)
+if printf '%s' "$portal_html" | grep -q "Buy WiFi Access" && [ -n "$portal_js" ]; then
+  ctype=$(curl -sS -o /dev/null -m 15 -w '%{content_type}' "https://$probe.$DOMAIN$portal_js" 2>/dev/null || true)
+  case "$ctype" in
+    *javascript*) printf 'ok    %-34s %s
+' "hotspot payment wall" "$portal_js" ;;
+    *) printf 'FAIL  %-34s script served as %s
+' "hotspot payment wall" "$ctype"; fail=1 ;;
+  esac
+else
+  printf 'FAIL  %-34s /portal/ is not the payment page
+' "hotspot payment wall"; fail=1
+fi
+
 # Wildcard certificate must not be close to expiry — a broken DNS-01 renewal would
 # otherwise surface as every ISP going dark on the same day.
 end=$(echo | openssl s_client -connect "$probe.$DOMAIN:443" -servername "$probe.$DOMAIN" 2>/dev/null \

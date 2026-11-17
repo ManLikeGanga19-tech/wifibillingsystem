@@ -174,7 +174,7 @@ class TestChangingIt:
         assert operator.slug == "acme-wifi"
         assert operator.previous_slug == "acme"
         # The router was actually told, with the NEW address.
-        assert ("push_portal", "https://acme-wifi.wifios.co.ke") in DummyAdapter.calls
+        assert ("push_portal", "https://acme-wifi.wifios.co.ke/portal") in DummyAdapter.calls
 
     def test_taking_a_rivals_name_is_refused(self):
         OperatorFactory(slug="rival")
@@ -264,7 +264,7 @@ class TestRouterSyncIsReportedHonestly:
 
         router.refresh_from_db()
         # refresh_portal cleared it; the task (eager in tests) then re-set it to the NEW url
-        assert router.portal_url == "https://acme-wifi.wifios.co.ke"
+        assert router.portal_url == "https://acme-wifi.wifios.co.ke/portal"
 
 
 def test_every_router_gets_its_own_isps_portal_address(settings):
