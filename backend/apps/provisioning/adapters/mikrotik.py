@@ -2,7 +2,10 @@
 
 Uses /ip/hotspot/user for credentials and /ip/hotspot/active for live sessions.
 limit-uptime is set on the hotspot user so the router enforces cutoff even if
-this server is unreachable at expiry time (belt and braces with expire_sessions).
+this server is unreachable at expiry time (belt and braces with expire_sessions). NOTE that
+limit-uptime counts ONLINE time only, not wall-clock time — the wall-clock expiry is enforced
+by expire_sessions plus the enforcement reconciler (provisioning.enforcement), which removes
+any of our hotspot users whose session is no longer paid for.
 """
 
 import logging
@@ -13,6 +16,7 @@ from .base import (
     ActiveSession,
     DeviceInfo,
     HostEntry,
+    HotspotUser,
     InterfaceRate,
     PppoeSecret,
     ProvisioningAdapter,
@@ -42,6 +46,39 @@ SUSPENDED_ADDRESS_LIST = "wifios-suspended"
 
 #: Marks our MSS-clamp rule so ensure_pppoe_mss_clamp is idempotent (never double-adds it).
 MSS_CLAMP_COMMENT = "wifi.os: pppoe mss clamp"
+
+# --- The suspended walled garden -------------------------------------------------------
+# Membership of SUSPENDED_ADDRESS_LIST is what a suspension IS on the router: the suspended
+# PPP profile drops every session it serves into it, and a suspended static IP is put in it
+# directly. These rules are what make that membership mean "no internet": a suspended address
+# reaches ONLY the pay hosts, its DNS is answered by the router, and plain-HTTP browsing lands
+# on the pay page. Without them the list is a label and the customer keeps browsing.
+#: Every rule/entry we own for the walled garden starts with this comment.
+SUSPEND_TAG = "wifi.os: suspend"
+#: The hosts a suspended customer may still reach — the ISP's portal and the platform API.
+#: FQDN entries; RouterOS resolves them and keeps the resolved IPs fresh itself.
+PAY_ADDRESS_LIST = "wifios-pay"
+#: The router's web-proxy port that turns any HTTP request into a redirect to the pay page.
+#: Only used when the ISP isn't already running the proxy for something of their own.
+SUSPEND_PROXY_PORT = "8099"
+#: The bandwidth a suspended PPPoE line keeps — enough to load the pay page, not to live on.
+SUSPENDED_RATE = "128k/128k"
+
+# --- The static-IP allow-list -----------------------------------------------------------
+# A static line has no login: the router serves any packet from its subnet. Blocking known
+# suspended IPs (the deny-list above) cannot stop someone configuring an UNUSED address on
+# the segment and browsing free and unshaped. So when an ISP declares a router's static
+# subnets, everything from those subnets is dropped unless the source is a provisioned
+# client's IP.
+STATIC_TAG = "wifi.os: static"
+STATIC_NETS_LIST = "wifios-static-nets"
+STATIC_OK_LIST = "wifios-static-ok"
+STATIC_CHAIN = "wifios-static"
+#: Every enforcement rule we own, whatever its group. Our rules sit above all of these.
+ENFORCE_TAGS = (SUSPEND_TAG, STATIC_TAG)
+
+#: Comment on the walled-garden entries that let an unpaid phone reach the portal.
+PORTAL_WG_COMMENT = "wifi.os portal"
 
 
 def _to_int(value):
@@ -132,21 +169,35 @@ class MikroTikRestAdapter(ProvisioningAdapter):
             raise ProvisioningError(f"activate_user failed on {self.router}: {exc}") from exc
 
     def suspend_user(self, session) -> ProvisionResult:
+        return self.remove_hotspot_user(session.hotspot_username)
+
+    def remove_hotspot_user(self, username: str) -> ProvisionResult:
         try:
             with self._client() as client:
                 # Kick the live session(s) first, then remove the credentials
-                resp = client.get(
-                    "/ip/hotspot/active", params={"user": session.hotspot_username}
-                )
+                resp = client.get("/ip/hotspot/active", params={"user": username})
                 resp.raise_for_status()
                 for active in resp.json():
                     client.delete(f"/ip/hotspot/active/{active['.id']}").raise_for_status()
-                user_id = self._find_user_id(client, session.hotspot_username)
+                user_id = self._find_user_id(client, username)
                 if user_id:
                     client.delete(f"/ip/hotspot/user/{user_id}").raise_for_status()
                 return ProvisionResult(ok=True, message="suspended")
         except httpx.HTTPError as exc:
             raise ProvisioningError(f"suspend_user failed on {self.router}: {exc}") from exc
+
+    def list_hotspot_users(self) -> list[HotspotUser]:
+        try:
+            with self._client() as client:
+                resp = client.get("/ip/hotspot/user", params={".proplist": "name,comment"})
+                resp.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise ProvisioningError(f"list_hotspot_users failed on {self.router}: {exc}") from exc
+        return [
+            HotspotUser(username=row.get("name", ""), comment=row.get("comment", ""))
+            for row in resp.json()
+            if row.get("name")
+        ]
 
     def get_active_sessions(self) -> list[ActiveSession]:
         try:
@@ -409,11 +460,329 @@ class MikroTikRestAdapter(ProvisioningAdapter):
                             "comment": f"wifi.os {client.account_number}",
                         },
                     ).raise_for_status()
+                    # A static line has no session to kick. Its OPEN connections were accepted
+                    # (and usually fast-tracked) before it was suspended, and fast-tracked
+                    # packets skip the firewall — so a download started a minute ago would run
+                    # on. Cutting its tracked connections forces every flow back through the
+                    # walled garden. Only on the transition, so a reconciler re-asserting an
+                    # existing suspension stays a single cheap read.
+                    self._flush_connections(c, client.static_ip)
             return ProvisionResult(ok=True, message="enabled" if enabled else "suspended")
         except httpx.HTTPError as exc:
             raise ProvisioningError(
                 f"set_static_enabled failed on {self.router}: {exc}"
             ) from exc
+
+    def _flush_connections(self, c, ip: str) -> None:
+        """Remove every tracked connection to/from `ip`. Best-effort: the address-list entry
+        is the suspension; this only stops flows that were already open from outliving it."""
+        if not ip:
+            return
+        try:
+            resp = c.get(
+                "/ip/firewall/connection",
+                params={".proplist": ".id,src-address,dst-address"},
+                timeout=30,
+            )
+            resp.raise_for_status()
+            for row in resp.json():
+                ends = (row.get("src-address", ""), row.get("dst-address", ""))
+                if any(e == ip or e.startswith(f"{ip}:") for e in ends):
+                    # 404 = it closed on its own between the read and the delete; fine.
+                    r = c.delete(f"/ip/firewall/connection/{row['.id']}")
+                    if r.status_code not in (200, 204, 404):
+                        r.raise_for_status()
+        except httpx.HTTPError:
+            logger.warning("Could not flush open connections for %s on %s", ip, self.router)
+
+    # -- The suspended walled garden ----------------------------------------------------
+    def _ensure_tagged_rules(
+        self, c, path: str, rules: list[dict], tag: str = SUSPEND_TAG
+    ) -> int:
+        """Make `rules` (each keyed by a unique comment starting with `tag`) exist at the TOP
+        of `path`, above every rule we don't own. Idempotent: an existing rule is re-asserted in
+        place (an ISP hand-edit is undone), a missing one is inserted, and one that has been
+        dragged below the ISP's own rules is moved back up — a drop rule sitting under an
+        "accept established" rule enforces nothing. Returns how many rules were added."""
+        resp = c.get(path, params={".proplist": ".id,comment,dynamic"})
+        resp.raise_for_status()
+        rows = resp.json()
+        ours = {
+            r.get("comment"): r[".id"]
+            for r in rows
+            if (r.get("comment") or "").startswith(tag)
+        }
+        # The first rule that is not ANY of our enforcement groups and not dynamic (the
+        # hotspot's dynamic rules can't be a placement anchor). Everything of ours sits above.
+        anchor_idx, anchor = next(
+            (
+                (i, r[".id"])
+                for i, r in enumerate(rows)
+                if r.get("dynamic") != "true"
+                and not (r.get("comment") or "").startswith(ENFORCE_TAGS)
+            ),
+            (None, None),
+        )
+        position = {r[".id"]: i for i, r in enumerate(rows)}
+        added = 0
+        for rule in rules:
+            rid = ours.get(rule["comment"])
+            if rid:
+                # Re-assert, including re-enabling it: a disabled drop rule enforces nothing.
+                c.patch(f"{path}/{rid}", json={**rule, "disabled": "false"}).raise_for_status()
+                if anchor is not None and position.get(rid, 0) > anchor_idx:
+                    c.post(
+                        f"{path}/move", json={"numbers": rid, "destination": anchor}
+                    ).raise_for_status()
+            else:
+                body = dict(rule)
+                if anchor is not None:
+                    body["place-before"] = anchor
+                c.put(path, json=body).raise_for_status()
+                added += 1
+        # A rule we used to add but no longer want (e.g. the HTTP redirect, once the ISP took
+        # the proxy back) must not linger and half-enforce.
+        wanted = {r["comment"] for r in rules}
+        for comment, rid in ours.items():
+            if comment not in wanted:
+                c.delete(f"{path}/{rid}").raise_for_status()
+        return added
+
+    def ensure_suspend_enforcement(self, *, pay_hosts, redirect_url) -> ProvisionResult:
+        """Build (or repair) the walled garden that makes a suspension real on this router.
+
+        Router-wide and idempotent, keyed on SUSPEND_TAG comments, so it is safe to run on
+        every provision and on a schedule. It never touches hotspot or active customers: every
+        rule matches only addresses in the suspended list."""
+        susp, pay = SUSPENDED_ADDRESS_LIST, PAY_ADDRESS_LIST
+        notes: list[str] = []
+        try:
+            with self._client() as c:
+                # 1. The suspended PPP profile drops each session it serves into the list.
+                fields = {"address-list": susp, "rate-limit": SUSPENDED_RATE}
+                pid = self._find_id(c, "/ppp/profile", name=SUSPENDED_PROFILE)
+                if pid:
+                    c.patch(f"/ppp/profile/{pid}", json=fields).raise_for_status()
+                else:
+                    c.put(
+                        "/ppp/profile",
+                        json={"name": SUSPENDED_PROFILE, **self._pppoe_addressing(c), **fields},
+                    ).raise_for_status()
+
+                # 2. The pay hosts, as FQDN address-list entries (the router resolves them).
+                resp = c.get("/ip/firewall/address-list", params={"list": pay})
+                resp.raise_for_status()
+                have = {
+                    r.get("address")
+                    for r in resp.json()
+                    if r.get("list") == pay and r.get("dynamic") != "true"
+                }
+                for host in pay_hosts:
+                    if host and host not in have:
+                        c.put(
+                            "/ip/firewall/address-list",
+                            json={"list": pay, "address": host, "comment": f"{SUSPEND_TAG} pay"},
+                        ).raise_for_status()
+
+                # 3. DNS. If the router answers DNS, a suspended client's lookups are pinned to
+                #    it — no forwarding to outside resolvers. If the ISP has the router's
+                #    resolver off we must not switch it on (that can open a public resolver),
+                #    so DNS is let out instead and the gap is reported.
+                dns = _safe_json(c.get("/ip/dns"))
+                router_dns = str(dns.get("allow-remote-requests", "")).lower() == "true"
+                if not router_dns:
+                    notes.append(
+                        "router DNS is off: suspended clients use outside DNS (enable "
+                        "/ip dns allow-remote-requests behind an input firewall to pin it)"
+                    )
+
+                # 4. The HTTP redirect, via the router's web proxy — only if the proxy is free
+                #    or already ours. An ISP running their own proxy keeps it untouched; their
+                #    suspended customers are still cut off, just without the redirect.
+                proxy = _safe_json(c.get("/ip/proxy"))
+                proxy_ours = (
+                    str(proxy.get("enabled", "")).lower() != "true"
+                    or str(proxy.get("port", "")) == SUSPEND_PROXY_PORT
+                )
+                if proxy_ours:
+                    c.post(
+                        "/ip/proxy/set", json={"enabled": "yes", "port": SUSPEND_PROXY_PORT}
+                    ).raise_for_status()
+                    self._ensure_tagged_rules(
+                        c,
+                        "/ip/proxy/access",
+                        [
+                            {
+                                "action": "redirect",
+                                "action-data": redirect_url,
+                                "comment": f"{SUSPEND_TAG} redirect",
+                            }
+                        ],
+                    )
+                else:
+                    notes.append("web proxy is in use by the ISP: no pay-page redirect")
+
+                nat = []
+                if router_dns:
+                    nat += [
+                        {
+                            "chain": "dstnat", "src-address-list": susp, "protocol": proto,
+                            "dst-port": "53", "action": "redirect", "to-ports": "53",
+                            "comment": f"{SUSPEND_TAG} dns {proto}",
+                        }
+                        for proto in ("udp", "tcp")
+                    ]
+                if proxy_ours:
+                    nat.append(
+                        {
+                            "chain": "dstnat", "src-address-list": susp,
+                            "dst-address-list": f"!{pay}", "protocol": "tcp", "dst-port": "80",
+                            "action": "redirect", "to-ports": SUSPEND_PROXY_PORT,
+                            "comment": f"{SUSPEND_TAG} http",
+                        }
+                    )
+                self._ensure_tagged_rules(c, "/ip/firewall/nat", nat)
+
+                # 5. The wall itself. Pay hosts in, everything else out — in BOTH directions,
+                #    so a flow opened before the suspension cannot keep receiving either.
+                filt = []
+                if proxy_ours:
+                    # The proxy must never be an open relay: only suspended clients may use it.
+                    filt.append(
+                        {
+                            "chain": "input", "protocol": "tcp", "dst-port": SUSPEND_PROXY_PORT,
+                            "src-address-list": f"!{susp}", "action": "drop",
+                            "comment": f"{SUSPEND_TAG} proxy guard",
+                        }
+                    )
+                filt += [
+                    {
+                        "chain": "forward", "src-address-list": susp, "dst-address-list": pay,
+                        "action": "accept", "comment": f"{SUSPEND_TAG} allow pay",
+                    },
+                    {
+                        "chain": "forward", "src-address-list": pay, "dst-address-list": susp,
+                        "action": "accept", "comment": f"{SUSPEND_TAG} allow pay return",
+                    },
+                ]
+                if not router_dns:
+                    filt += [
+                        {
+                            "chain": "forward", "src-address-list": susp, "protocol": proto,
+                            "dst-port": "53", "action": "accept",
+                            "comment": f"{SUSPEND_TAG} allow dns {proto}",
+                        }
+                        for proto in ("udp", "tcp")
+                    ]
+                filt += [
+                    {
+                        "chain": "forward", "src-address-list": susp, "action": "drop",
+                        "comment": f"{SUSPEND_TAG} drop out",
+                    },
+                    {
+                        "chain": "forward", "dst-address-list": susp, "action": "drop",
+                        "comment": f"{SUSPEND_TAG} drop in",
+                    },
+                ]
+                self._ensure_tagged_rules(c, "/ip/firewall/filter", filt)
+        except httpx.HTTPError as exc:
+            raise ProvisioningError(
+                f"ensure_suspend_enforcement failed on {self.router}: {exc}"
+            ) from exc
+        return ProvisionResult(
+            ok=True, message="; ".join(notes) or "walled garden enforced", raw={"notes": notes}
+        )
+
+    def _sync_address_list(self, c, name: str, wanted: list[str], comment: str) -> None:
+        """Make the static (non-dynamic) entries of address-list `name` exactly `wanted`."""
+        resp = c.get("/ip/firewall/address-list", params={"list": name})
+        resp.raise_for_status()
+        have = {
+            r.get("address"): r[".id"]
+            for r in resp.json()
+            if r.get("list") == name and r.get("dynamic") != "true"
+        }
+        for addr in wanted:
+            if addr not in have:
+                c.put(
+                    "/ip/firewall/address-list",
+                    json={"list": name, "address": addr, "comment": comment},
+                ).raise_for_status()
+        for addr, rid in have.items():
+            if addr not in wanted:
+                c.delete(f"/ip/firewall/address-list/{rid}").raise_for_status()
+
+    def ensure_static_allowlist(self, *, subnets, allowed_ips) -> ProvisionResult:
+        """Only provisioned static clients may use the router's static subnets.
+
+        `subnets` empty = the ISP hasn't declared them: the allow-list is switched OFF (our
+        rules removed), never guessed. Otherwise anything forwarded FROM those subnets is
+        dropped unless its source is in `allowed_ips`. Suspended clients stay in the allowed
+        list: the suspend wall, not this one, decides what they may reach."""
+        try:
+            with self._client() as c:
+                self._sync_address_list(
+                    c, STATIC_NETS_LIST, list(subnets), f"{STATIC_TAG} subnet"
+                )
+                self._sync_address_list(
+                    c, STATIC_OK_LIST, list(allowed_ips) if subnets else [],
+                    f"{STATIC_TAG} client",
+                )
+                rules = []
+                if subnets:
+                    rules = [
+                        {
+                            "chain": "forward", "src-address-list": STATIC_NETS_LIST,
+                            "action": "jump", "jump-target": STATIC_CHAIN,
+                            "comment": f"{STATIC_TAG} check",
+                        },
+                        {
+                            "chain": STATIC_CHAIN, "src-address-list": STATIC_OK_LIST,
+                            "action": "return", "comment": f"{STATIC_TAG} known client",
+                        },
+                        {
+                            "chain": STATIC_CHAIN, "action": "drop",
+                            "comment": f"{STATIC_TAG} drop unknown",
+                        },
+                    ]
+                self._ensure_tagged_rules(c, "/ip/firewall/filter", rules, tag=STATIC_TAG)
+        except httpx.HTTPError as exc:
+            raise ProvisioningError(
+                f"ensure_static_allowlist failed on {self.router}: {exc}"
+            ) from exc
+        return ProvisionResult(
+            ok=True,
+            message=f"static allow-list: {len(allowed_ips)} client(s)" if subnets else "off",
+        )
+
+    def ensure_portal_reachable(self, hosts) -> ProvisionResult:
+        """Let a phone that hasn't paid yet reach the portal and its API.
+
+        Two walled-garden tables, because RouterOS has two: /ip/hotspot/walled-garden matches
+        plain-HTTP requests by host, while /ip/hotspot/walled-garden/ip is what lets the
+        HTTPS portal through. With only the first, every unpaid customer on a production
+        (HTTPS) portal gets a page that never loads."""
+        try:
+            with self._client() as c:
+                for host in hosts:
+                    for path in ("/ip/hotspot/walled-garden", "/ip/hotspot/walled-garden/ip"):
+                        resp = c.get(path, params={"dst-host": host})
+                        resp.raise_for_status()
+                        if not resp.json():
+                            action = "allow" if path.endswith("garden") else "accept"
+                            c.put(
+                                path,
+                                json={
+                                    "dst-host": host,
+                                    "action": action,
+                                    "comment": PORTAL_WG_COMMENT,
+                                },
+                            ).raise_for_status()
+        except httpx.HTTPError as exc:
+            raise ProvisioningError(
+                f"ensure_portal_reachable failed on {self.router}: {exc}"
+            ) from exc
+        return ProvisionResult(ok=True, message=f"portal reachable: {', '.join(hosts)}")
 
     def remove_static_queue(self, client) -> ProvisionResult:
         try:
@@ -421,12 +790,11 @@ class MikroTikRestAdapter(ProvisioningAdapter):
                 qid = self._find_id(c, "/queue/simple", name=self._static_queue_name(client))
                 if qid:
                     c.delete(f"/queue/simple/{qid}").raise_for_status()
-                aid = self._find_id(
-                    c, "/ip/firewall/address-list",
-                    list=SUSPENDED_ADDRESS_LIST, address=client.static_ip,
-                )
-                if aid:
-                    c.delete(f"/ip/firewall/address-list/{aid}").raise_for_status()
+            # The IP STAYS in the suspended list. Removing the line doesn't unplug the CPE,
+            # which still holds the address: lifting the block here would hand a cancelled
+            # customer free, unshaped internet. A new client given this IP lifts it on
+            # provision (set_static_enabled(True)).
+            self.set_static_enabled(client, False)
             return ProvisionResult(ok=True, message="removed")
         except httpx.HTTPError as exc:
             raise ProvisioningError(
@@ -710,7 +1078,9 @@ class MikroTikRestAdapter(ProvisioningAdapter):
         exactly the people this grace period exists to protect. The next full re-onboard
         cleans it up.
         """
-        host = portal_url.replace("https://", "").replace("http://", "").split("/")[0]
+        host = (
+            portal_url.replace("https://", "").replace("http://", "").split("/")[0].split(":")[0]
+        )
         redirect = (
             f"{portal_url.rstrip('/')}/?mac=$(mac-esc)&ip=$(ip)"
             f"&login=$(link-login-only-esc)&orig=$(link-orig-esc)&router={self.router.id}"
@@ -719,17 +1089,10 @@ class MikroTikRestAdapter(ProvisioningAdapter):
             '<html><head><meta http-equiv="refresh" content="0; url='
             f'{redirect}"></head><body>Loading payment page...</body></html>'
         )
+        # 1. Gate open for the new host, over HTTP AND HTTPS (idempotent).
+        self.ensure_portal_reachable([host])
         try:
             with self._client() as client:
-                # 1. Gate open for the new host (idempotent — skip if already allowed).
-                existing = client.get("/ip/hotspot/walled-garden", params={"dst-host": host})
-                existing.raise_for_status()
-                if not existing.json():
-                    client.put(
-                        "/ip/hotspot/walled-garden",
-                        json={"dst-host": host, "action": "allow", "comment": "wifi.os portal"},
-                    ).raise_for_status()
-
                 # 2. Rewrite the login page.
                 files = client.get("/file", params={"name": "hotspot/login.html"})
                 files.raise_for_status()

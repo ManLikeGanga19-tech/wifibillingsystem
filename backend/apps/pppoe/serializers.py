@@ -134,6 +134,19 @@ class ClientSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {"static_ip": "A static-IP client needs an IP address."}
                 )
+            # On a router with declared static subnets, anything outside them is dropped by
+            # the allow-list, so accepting it would create a client who can never get online.
+            import ipaddress
+
+            router = attrs.get("router", self.instance.router if self.instance else None)
+            nets = router.static_networks if router is not None else []
+            if nets and not any(ipaddress.ip_address(ip) in n for n in nets):
+                raise serializers.ValidationError(
+                    {
+                        "static_ip": f"{ip} is outside this router's static subnets "
+                        f"({', '.join(str(n) for n in nets)})."
+                    }
+                )
         return attrs
 
     class Meta:

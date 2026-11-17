@@ -55,6 +55,13 @@ class Router(OperatorOwnedModel):
     last_seen_at = models.DateTimeField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
 
+    # The subnets this router's STATIC-IP customers live on (CIDRs, one per line or comma-
+    # separated). Set them and the router drops every packet from those subnets that isn't
+    # from a provisioned static client, so an unused address can't be squatted for free
+    # internet. Blank = allow-list off (we never guess a subnet: a wrong guess cuts off
+    # real customers).
+    static_subnets = models.TextField(blank=True, default="")
+
     # The site's WAN uplink in Mbps. Optional — set it and the console can show the
     # oversubscription ratio (sold Mbps vs uplink), the bandwidth analogue of the
     # sector-capacity warning, so an ISP can see when a site is sold past its pipe.
@@ -141,6 +148,19 @@ class Router(OperatorOwnedModel):
         fresh = max(180, int(getattr(settings, "WG_KEEPALIVE_SECONDS", 25)) * 8)
         age = (timezone.now() - self.wg_last_handshake_at).total_seconds()
         return "up" if age <= fresh else "stale"
+
+    @property
+    def static_networks(self) -> list:
+        """static_subnets parsed into ip_network objects (invalid entries skipped)."""
+        import ipaddress
+
+        out = []
+        for part in self.static_subnets.replace(",", "\n").split():
+            try:
+                out.append(ipaddress.ip_network(part.strip(), strict=False))
+            except ValueError:
+                continue
+        return out
 
     @property
     def is_enrolled(self) -> bool:

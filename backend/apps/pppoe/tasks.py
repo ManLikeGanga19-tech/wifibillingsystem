@@ -104,7 +104,7 @@ def poll_pppoe_presence():
 
 @shared_task
 def suspend_overdue_clients():
-    """Daily: suspend active clients with an overdue balance past due date."""
+    """Hourly from 06:30: suspend active clients with an overdue balance past due date."""
     from .models import Client, Invoice
     from .services import suspend_client
 
@@ -123,7 +123,14 @@ def suspend_overdue_clients():
         Invoice.objects.filter(
             client=client, status=Invoice.Status.UNPAID, due_date__lt=today
         ).update(status=Invoice.Status.OVERDUE)
-        suspend_client(client, reason="overdue")
+        # One unreachable router must not abort the sweep: before this, the first failure
+        # raised out of the loop and every overdue client after it (any ISP) kept browsing
+        # until the next day. The client stays ACTIVE and the next hourly pass retries it.
+        try:
+            suspend_client(client, reason="overdue")
+        except Exception:
+            logger.warning("Could not suspend overdue client %s; will retry", client.pk)
+            continue
         suspended += 1
     if suspended:
         logger.info("Suspended %d overdue PPPoE clients", suspended)

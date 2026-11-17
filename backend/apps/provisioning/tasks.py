@@ -374,7 +374,9 @@ def sync_all_routers():
 
 @shared_task
 def heal_pppoe_mss_clamps():
-    """Daily: re-assert the TCP-MSS clamp on every reachable router that carries PPPoE
+    """SUPERSEDED by heal_router_enforcement; kept so an already-queued message still runs.
+
+    Daily: re-assert the TCP-MSS clamp on every reachable router that carries PPPoE
     clients.
 
     The clamp is added best-effort at provision time, but a factory reset or a hand-edit can
@@ -403,6 +405,86 @@ def heal_pppoe_mss_clamps():
         except Exception:
             logger.warning("mss clamp heal: %s unreachable", router.name)
     return healed
+
+
+@shared_task
+def heal_router_enforcement():
+    """Hourly: re-assert the router-wide pieces that billing depends on — the PPPoE MSS clamp
+    and the suspended walled garden — on every reachable router that carries PPPoE or static
+    lines (in any state: a cancelled static line still needs the wall).
+
+    A factory reset or a hand-edit can wipe the walled garden, and then a suspension silently
+    stops meaning anything. Both helpers are idempotent, so on a healthy router this only
+    reads. Best-effort per router."""
+    from apps.pppoe.models import Client
+
+    from .adapters import get_adapter
+    from .enforcement import ensure_portal_reachable, ensure_suspend_enforcement
+    from .models import Router
+
+    lines = Client.objects.exclude(status=Client.Status.PENDING_INSTALL)
+    line_router_ids = set(lines.values_list("router_id", flat=True))
+    pppoe_router_ids = set(
+        lines.filter(status__in=Client.ACTIVE_STATUSES)
+        .exclude(connection_type=Client.Connection.STATIC)
+        .values_list("router_id", flat=True)
+    )
+    healed = 0
+    # EVERY active router, not just those with lines: the hotspot's walled garden (what lets
+    # an unpaid phone load the HTTPS payment page) matters on every router that sells WiFi.
+    for router in Router.objects.filter(is_active=True):
+        if not router.is_reachable:
+            continue
+        try:
+            ensure_portal_reachable(router)
+            if router.id in pppoe_router_ids:
+                get_adapter(router).ensure_pppoe_mss_clamp()
+            if router.id in line_router_ids:
+                result = ensure_suspend_enforcement(router)
+                if result.raw.get("notes"):
+                    logger.warning("walled garden on %s: %s", router.name, result.message)
+            healed += 1
+        except Exception:
+            logger.warning("enforcement heal: %s unreachable", router.name)
+    return healed
+
+
+@shared_task
+def reconcile_router_enforcement():
+    """Every 10 minutes: make each reachable router enforce exactly what the database says
+    has been paid for (see provisioning.enforcement). Pulls hotspot users whose session ended
+    while the router was unreachable, re-suspends lines that drifted back on, removes
+    cancelled secrets, and retries restores that a payment couldn't push at the time."""
+    from datetime import timedelta
+
+    from apps.pppoe.models import Client
+
+    from .enforcement import reconcile_router
+    from .models import Router, Session
+
+    router_ids = set(
+        Session.objects.exclude(status=Session.Status.FAILED)
+        .filter(updated_at__gte=timezone.now() - timedelta(days=45))
+        .values_list("router_id", flat=True)
+    ) | set(
+        Client.objects.filter(
+            status__in=(Client.Status.SUSPENDED, Client.Status.CANCELLED)
+        ).values_list("router_id", flat=True)
+    ) | set(Router.objects.exclude(static_subnets="").values_list("id", flat=True))
+    fixed = 0
+    for router in Router.objects.filter(id__in=router_ids, is_active=True):
+        if not router.is_reachable:
+            continue
+        try:
+            report = reconcile_router(router)
+        except Exception:
+            logger.warning("enforcement reconcile: %s unreachable", router.name)
+            continue
+        changed = sum(report.values())
+        if changed:
+            logger.warning("enforcement reconcile fixed %s on %s", report, router.name)
+            fixed += changed
+    return fixed
 
 
 @shared_task

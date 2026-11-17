@@ -305,7 +305,9 @@ CELERY_BEAT_SCHEDULE = {
     },
     "suspend-overdue-pppoe": {
         "task": "apps.pppoe.tasks.suspend_overdue_clients",
-        "schedule": crontab(minute=30, hour=6),
+        # First pass 06:30, then hourly until evening: a client the sweep could not reach
+        # (router offline) is retried within the hour instead of browsing free for a day.
+        "schedule": crontab(minute=30, hour="6-22"),
     },
     # Fixed-line lifecycle (Settings > PPPoE). All no-op for an ISP on the defaults.
     "prune-dormant-pppoe": {
@@ -392,9 +394,17 @@ CELERY_BEAT_SCHEDULE = {
     # Self-heal the PPPoE TCP-MSS clamp on every router with broadband clients — idempotent,
     # so it's a no-op on a healthy router and restores a wiped clamp (the classic 'sites are
     # slow / pages half-load' fault) without anyone noticing it went missing.
-    "heal-pppoe-mss-clamps": {
-        "task": "apps.provisioning.tasks.heal_pppoe_mss_clamps",
-        "schedule": crontab(minute=40, hour=3),
+    # Hourly: MSS clamp + the suspended walled garden, re-asserted on every router carrying
+    # PPPoE/static lines. A wiped walled garden means suspended customers browse for free.
+    "heal-router-enforcement": {
+        "task": "apps.provisioning.tasks.heal_router_enforcement",
+        "schedule": crontab(minute=40),
+    },
+    # Every 10 min: router state == paid state (expired hotspot users pulled, drifted lines
+    # re-suspended, owed restores retried). See provisioning.enforcement.
+    "reconcile-router-enforcement": {
+        "task": "apps.provisioning.tasks.reconcile_router_enforcement",
+        "schedule": 600.0,
     },
     # Keep the router load-trend table a rolling window, not an archive.
     "prune-router-health-samples": {

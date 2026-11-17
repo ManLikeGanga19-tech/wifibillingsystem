@@ -159,6 +159,16 @@ def _remove_service(client: Client) -> None:
         adapter.remove_pppoe_user(client)
 
 
+def _sync_static(client: Client, *routers) -> None:
+    """A static client changed: refresh the static allow-list on its router(s)."""
+    if not client.is_static:
+        return
+    from apps.provisioning.enforcement import sync_static_allowlist
+
+    for router in routers or (client.router,):
+        sync_static_allowlist(router)
+
+
 def provision_client(client: Client) -> None:
     """Push the service to the router (queue for static, profile+secret for PPPoE). Called
     after install."""
@@ -172,6 +182,14 @@ def provision_client(client: Client) -> None:
             adapter.ensure_pppoe_mss_clamp()
         except Exception:
             logger.exception("Could not ensure the MSS clamp on router %s", client.router_id)
+    # The walled garden is what makes a later suspension mean "no internet" on this router.
+    # Best-effort here (the hourly heal re-asserts it); never fail an install over it.
+    try:
+        from apps.provisioning.enforcement import ensure_suspend_enforcement
+
+        ensure_suspend_enforcement(client.router)
+    except Exception:
+        logger.exception("Could not ensure the walled garden on router %s", client.router_id)
     _push_service(adapter, client)
     # PENDING_INSTALL -> ACTIVE is a first activation; CANCELLED -> ACTIVE is a win-back of a
     # churned customer (re-provisioning revives them). Both are counted, with distinct events.
@@ -191,6 +209,7 @@ def provision_client(client: Client) -> None:
             extra_fields=("installed_at",),
         )
     audit("pppoe_client_provisioned", operator=client.operator, target=client)
+    _sync_static(client)
     # Welcome + login details on FIRST activation only. Best-effort — a failed SMS must
     # never fail a provisioning the ISP just did.
     if first_activation:
@@ -258,6 +277,7 @@ def cancel_client(client: Client, *, reason: str = "churned", actor=None) -> Non
     audit("pppoe_client_cancelled", operator=client.operator, actor=actor,
           target=client, reason=reason)
     _emit(client.operator, "subscriber.cancelled", _client_payload(client))
+    _sync_static(client)
 
 
 def force_cancel_client(client: Client, *, reason: str = "operator offboarded", actor=None) -> None:
@@ -283,6 +303,7 @@ def force_cancel_client(client: Client, *, reason: str = "operator offboarded", 
     )
     audit("pppoe_client_cancelled", operator=client.operator, actor=actor,
           target=client, reason=reason)
+    _sync_static(client)
 
 
 #: Fields an edit may change that the ROUTER also needs to know about. Everything else
@@ -365,6 +386,8 @@ def update_client(client: Client, *, changes: dict, actor=None) -> Client:
     audit("pppoe_client_updated", operator=client.operator, actor=actor, target=client,
           fields=sorted(changes), plan_changed=plan_changed, router_changed=router_changed)
     _emit(client.operator, "subscriber.updated", _client_payload(client))
+    # A new IP, or a move between routers, changes who may use which static subnet.
+    _sync_static(client, *({client.router, old_router} if router_changed else {client.router}))
     return client
 
 
@@ -392,13 +415,21 @@ def delete_client(client: Client, *, actor=None) -> None:
     """Remove the client's secret (and kick any live session) from the router, THEN delete
     the record — so no orphaned /ppp/secret is left behind. If the router can't be reached
     the removal raises and the record is kept, so a secret is never orphaned silently."""
-    get_adapter(client.router).remove_pppoe_user(client)
+    # A static client has no secret: its service is a queue, and its IP must stay walled
+    # (the CPE still holds it). remove_pppoe_user would have left both behind.
+    _remove_service(client)
+    router = client.router
     audit(
         "pppoe_client_deleted", operator=client.operator, actor=actor, target=client,
         account_number=client.account_number, pppoe_username=client.pppoe_username,
     )
     _emit(client.operator, "subscriber.deleted", _client_payload(client))
+    is_static = client.is_static
     client.delete()
+    if is_static:
+        from apps.provisioning.enforcement import sync_static_allowlist
+
+        sync_static_allowlist(router)
 
 
 # ---- invoicing (anniversary) ----------------------------------------------
@@ -443,9 +474,10 @@ def issue_invoice(client: Client, period_start, *, grace_days: int = 3) -> Invoi
     return invoice
 
 
-def apply_payment_to_invoices(client: Client) -> None:
+def apply_payment_to_invoices(client: Client, *, restore: bool = True) -> None:
     """After a payment credits the client's balance, settle open invoices oldest
-    first while the balance covers them, and restore service if it was suspended."""
+    first while the balance covers them, and (unless restore=False) restore service if it
+    was suspended."""
     open_invoices = client.invoices.filter(
         status__in=Invoice.OPEN_STATUSES
     ).order_by("period_start")
@@ -455,7 +487,7 @@ def apply_payment_to_invoices(client: Client) -> None:
             invoice.paid_at = timezone.now()
             invoice.save(update_fields=["status", "paid_at"])
     # Fully settled (no debt) -> restore
-    if client.balance >= 0 and client.status == Client.Status.SUSPENDED:
+    if restore and client.balance >= 0 and client.status == Client.Status.SUSPENDED:
         restore_client(client)
 
 
@@ -464,12 +496,29 @@ def record_client_payment(client: Client, amount: Decimal, *, source: str, memo:
     ISP's wallet (money is held centrally by the platform)."""
     from apps.billing.services import credit_pppoe_payment
 
+    if amount <= 0:
+        # Money only ever flows IN through here. A zero/negative "payment" (a malformed or
+        # forged confirmation) would otherwise quietly rewrite a customer's balance.
+        raise ValueError(f"Refusing a non-positive payment of {amount} for {client.pk}")
     with db_transaction.atomic():
         client = Client.objects.select_for_update().get(pk=client.pk)
         client.balance = client.balance + amount
         client.save(update_fields=["balance", "updated_at"])
         credit_pppoe_payment(client.operator, amount, memo=memo or f"PPPoE {client.account_number}")
-        apply_payment_to_invoices(client)
+        # The money is banked FIRST and on its own. Restoring needs the router, and if the
+        # router is unreachable that must not roll the payment back: the C2B confirmation is
+        # already recorded (and replays are ignored), so a rolled-back credit was a customer
+        # who paid, stayed cut off, and had no record of it. The restore is attempted right
+        # after; if it fails, the enforcement reconciler retries it every few minutes.
+        apply_payment_to_invoices(client, restore=False)
+    if client.balance >= 0 and client.status == Client.Status.SUSPENDED:
+        try:
+            restore_client(client)
+        except Exception:
+            logger.warning(
+                "Client %s paid but the router could not be reached to restore them; "
+                "the enforcement reconciler will retry", client.pk,
+            )
     audit("pppoe_payment_recorded", operator=client.operator, target=client,
           amount=str(amount), source=source)
     _emit(client.operator, "payment.received",

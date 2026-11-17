@@ -464,6 +464,7 @@ function EditRouterModal({
     verify_tls: router.verify_tls,
     is_active: router.is_active,
     uplink_mbps: router.uplink_mbps != null ? String(router.uplink_mbps) : '',
+    static_subnets: router.static_subnets ?? '',
     gps_lat: router.gps_lat ? Number(router.gps_lat) : (null as number | null),
     gps_lng: router.gps_lng ? Number(router.gps_lng) : (null as number | null),
   });
@@ -482,6 +483,7 @@ function EditRouterModal({
       verify_tls: form.verify_tls,
       is_active: form.is_active,
       uplink_mbps: form.uplink_mbps.trim() ? Number(form.uplink_mbps) : null,
+      static_subnets: form.static_subnets,
       gps_lat: form.gps_lat != null ? String(form.gps_lat) : null,
       gps_lng: form.gps_lng != null ? String(form.gps_lng) : null,
     };
@@ -522,6 +524,20 @@ function EditRouterModal({
           </Field>
           <Field label="WAN uplink (Mbps)" className="sm:col-span-2">
             <input type="number" min="1" value={form.uplink_mbps} onChange={(e) => setForm({ ...form, uplink_mbps: e.target.value })} className={inputCls} placeholder="e.g. 100 — powers the oversubscription check" />
+          </Field>
+          <Field label="Static-IP subnets" className="sm:col-span-2">
+            <textarea
+              rows={2}
+              value={form.static_subnets}
+              onChange={(e) => setForm({ ...form, static_subnets: e.target.value })}
+              className={`${inputCls} font-mono`}
+              placeholder={'e.g. 10.7.0.0/24 (one per line)'}
+            />
+            <p className="mt-1 text-[11px] text-[#141414]/55">
+              The segments your static-IP clients use. When set, the router blocks every address on them that isn&apos;t a
+              provisioned client, so nobody can pick an unused IP and browse for free. Leave blank if this router has no
+              static clients.
+            </p>
           </Field>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={form.use_tls} onChange={(e) => setForm({ ...form, use_tls: e.target.checked })} /> Use TLS

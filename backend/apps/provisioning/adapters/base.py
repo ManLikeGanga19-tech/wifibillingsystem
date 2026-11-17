@@ -48,6 +48,15 @@ class HostEntry:
 
 
 @dataclass
+class HotspotUser:
+    """A /ip/hotspot/user on the router. Ours carry the comment "wifi.os session #<id>", which
+    is how the enforcement reconciler ties a router user back to the session that paid for it."""
+
+    username: str
+    comment: str = ""
+
+
+@dataclass
 class PppoeSecret:
     """An existing /ppp/secret on the router — used to ADOPT an ISP's pre-existing PPPoE
     users into WIFI.OS (import), without disturbing their live sessions."""
@@ -127,6 +136,36 @@ class ProvisioningAdapter(ABC):
 
     @abstractmethod
     def get_device_info(self) -> DeviceInfo: ...
+
+    # -- Enforcement (the reconciler) -------------------------------------
+    def list_hotspot_users(self) -> list["HotspotUser"]:
+        """Every hotspot user on the router, so the reconciler can find ones whose session is
+        no longer paid for. Default empty: an adapter that can't list has nothing to reconcile."""
+        return []
+
+    def remove_hotspot_user(self, username: str) -> ProvisionResult:
+        """Kick a hotspot user's live sessions and delete the user."""
+        return ProvisionResult(ok=True, message="noop")
+
+    def ensure_suspend_enforcement(
+        self, *, pay_hosts: list[str], redirect_url: str
+    ) -> ProvisionResult:
+        """Build or repair the walled garden that makes a suspension mean "no internet": a
+        suspended address (PPPoE or static) reaches only `pay_hosts`, and its plain-HTTP
+        browsing is sent to `redirect_url`. Router-wide and idempotent; default no-op."""
+        return ProvisionResult(ok=True, message="noop")
+
+    def ensure_static_allowlist(
+        self, *, subnets: list[str], allowed_ips: list[str]
+    ) -> ProvisionResult:
+        """Drop everything forwarded from the router's declared static `subnets` unless the
+        source is one of `allowed_ips` (provisioned static clients). Empty `subnets` switches
+        the allow-list off. Idempotent; default no-op."""
+        return ProvisionResult(ok=True, message="noop")
+
+    def ensure_portal_reachable(self, hosts: list[str]) -> ProvisionResult:
+        """Let an unpaid hotspot device reach the portal + API hosts over HTTP AND HTTPS."""
+        return ProvisionResult(ok=True, message="noop")
 
     # -- Hotspot profile ---------------------------------------------------
     def ensure_hotspot_profile(self, plan) -> ProvisionResult:

@@ -4,29 +4,64 @@ When a broadband client is overdue, the system moves them to the `wifios-suspend
 PPP profile and kicks their session. On reconnect they get limited access and any
 web request is redirected to the pay page. Payment (C2B) auto-restores them.
 
-## One-time router setup (per site)
+## The walled garden (automatic)
 
-Done automatically for enrolled routers; for hand-configured routers run once. The
-platform applies this via the API, but for reference the RouterOS pieces are:
+Suspension is enforced by **membership of the `wifios-suspended` address-list**: the
+`wifios-suspended` PPP profile drops every session it serves into it, and a suspended static IP
+is added to it directly. The walled garden is what turns that membership into "no internet".
 
-```routeros
-# 1. A suspended PPP profile that tags clients into an address-list
-/ppp/profile add name=wifios-suspended local-address=<gw> remote-address=<pool> \
-    rate-limit=128k/128k address-list=wifios-blocked
+It is built and re-asserted by the platform (`MikroTikRestAdapter.ensure_suspend_enforcement`,
+called on every PPPoE/static provision, hourly by `heal_router_enforcement`, and baked into the
+onboarding script). Everything is tagged `wifi.os: suspend …` and kept at the TOP of each table:
 
-# 2. Redirect blocked clients' HTTP to the pay page (the portal /suspended route)
-/ip/firewall/nat add chain=dstnat src-address-list=wifios-blocked protocol=tcp \
-    dst-port=80 action=dst-nat to-addresses=<PORTAL_IP> to-ports=<PORTAL_PORT> \
-    comment=wifios-suspend-redirect
+| Where | Rule |
+|---|---|
+| PPP profile | `wifios-suspended`: `address-list=wifios-suspended rate-limit=128k/128k` |
+| address-list `wifios-pay` | FQDN entries for the ISP portal host and the platform API host |
+| `/ip proxy` (port 8099) | one access rule: `action=redirect` to `<portal>/suspended?router=<id>` |
+| NAT dstnat | suspended DNS (udp+tcp 53) -> the router; suspended HTTP not to `wifios-pay` -> proxy |
+| filter input | drop proxy port 8099 from anyone NOT suspended (never an open relay) |
+| filter forward | accept suspended <-> `wifios-pay`; drop everything else from/to `wifios-suspended` |
 
-# 3. (production) walled-garden: allow DNS + the portal host for blocked clients,
-#    drop the rest, so only the pay page is reachable until they pay.
-```
+Safeguards: an ISP-owned web proxy is left untouched (no redirect, wall still enforced); router
+DNS off means DNS is let out rather than enabling a resolver; a disabled or demoted rule is
+re-enabled and moved back up on the next heal. Static suspension also flushes the IP's tracked
+connections, since fast-tracked flows skip the firewall.
 
-- `<PORTAL_IP>:<PORTAL_PORT>` is the billing portal. LAN pilot: the laptop
-  (192.168.2.106:4700). Production: the public portal domain.
+The **enforcement reconciler** (`reconcile_router_enforcement`, every 10 min) compares router to
+database: removes hotspot users whose session is no longer paid for, re-suspends drifted lines,
+pulls cancelled secrets, and retries restores a payment could not push (overdue suspensions only).
+
 - HTTPS cannot be transparently redirected; OS captive-portal detection (which uses
   an HTTP probe) pops the page, and the client can also open any http:// site.
+- Residual: DNS tunnelling through the router's resolver is possible in principle at 128k.
+
+## Static-IP allow-list (opt-in per router)
+
+A static line has no login, so blocking known suspended IPs cannot stop someone setting an
+UNUSED address on the static segment. Set **Static-IP subnets** on the router (Edit router) and
+the router drops everything forwarded from those subnets unless the source is a provisioned
+static client:
+
+| Where | Rule |
+|---|---|
+| address-list `wifios-static-nets` | the declared subnets |
+| address-list `wifios-static-ok` | every ACTIVE/SUSPENDED static client's IP (pending/cancelled excluded) |
+| filter forward | `src-address-list=wifios-static-nets` -> jump `wifios-static` |
+| chain `wifios-static` | `src-address-list=wifios-static-ok` -> return; everything else -> drop |
+
+Validation refuses subnets wider than /16, overlapping the hotspot/PPPoE planes, or leaving an
+existing static client outside; a client IP outside the router's subnets is refused. The lists
+are re-synced on every static client change and by the 10-min reconciler. Blank = off (rules
+removed). Residual: a squatter copying an ACTIVE client's IP collides with them (ARP conflict);
+that needs ARP binding, not done here.
+
+## Portal reachability (hotspot)
+
+An unpaid hotspot phone must load the HTTPS portal. RouterOS has two walled gardens:
+`/ip hotspot walled-garden` (plain HTTP, by host) and `/ip hotspot walled-garden ip` (everything
+else, incl. HTTPS). The portal + API hosts are put in BOTH, by the onboarding script, by
+`push_portal`, and hourly on every active router (`heal_router_enforcement`).
 
 ## The pay page
 

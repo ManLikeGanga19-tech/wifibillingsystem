@@ -316,7 +316,14 @@ export default function HotspotPanel() {
         >
           <div className="flex flex-col items-center gap-3" onClick={(e) => e.stopPropagation()}>
             <PhoneFrame>
-              <PortalPreview templateId={expanded} brand={previewBrand} name={brand.name_for_customers} logo={brand.logo} />
+              <PortalPreview
+                templateId={expanded}
+                brand={previewBrand}
+                name={brand.display_name || brand.name_for_customers}
+                logo={brand.logo}
+                tagline={brand.tagline}
+                support={brand.support_phone || brand.support_email}
+              />
             </PhoneFrame>
             <div className="flex items-center gap-2">
               <Btn
