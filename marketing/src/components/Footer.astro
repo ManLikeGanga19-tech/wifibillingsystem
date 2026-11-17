@@ -1,6 +1,7 @@
 ---
 import Logo from './Logo.astro';
 import { SOLUTIONS } from '../lib/solutions';
+import { GUIDES } from '../lib/guides';
 const year = new Date().getFullYear();
 
 const columns = [
@@ -13,6 +14,13 @@ const columns = [
       { href: '/features/', label: 'All features' },
       { href: '/pricing/', label: 'Pricing' },
       { href: 'https://docs.wifios.co.ke/', label: 'Documentation' },
+    ],
+  },
+  {
+    title: 'Guides',
+    links: [
+      ...GUIDES.map((g) => ({ href: `/guides/${g.slug}/`, label: g.label })),
+      { href: '/guides/', label: 'All guides' },
     ],
   },
   {
@@ -36,7 +44,7 @@ const columns = [
 ---
 
 <footer class="border-t border-ink bg-card">
-  <div class="mx-auto grid max-w-6xl gap-8 px-4 py-10 sm:px-6 md:grid-cols-4">
+  <div class="mx-auto grid max-w-6xl gap-8 px-4 py-10 sm:px-6 sm:grid-cols-2 md:grid-cols-5">
     <div>
       <p class="flex items-center gap-2 font-mono text-sm font-black uppercase">
         <Logo size={18} />

@@ -230,6 +230,94 @@ export const SOLUTIONS: Solution[] = [
     ],
     related: ['hotspot-billing-software-kenya', 'pppoe-billing-software-kenya', 'mikrotik-billing-software'],
   },
+  {
+    slug: 'fibre-isp-management-software',
+    label: 'Fibre ISP software',
+    title: 'Fibre ISP Management Software Kenya (FTTH) | WIFI.OS',
+    description:
+      'Fibre ISP software for Kenya: map OLTs, splitters, ODPs and cables, count port capacity live, see the blast radius of a fault, and bill FTTH clients by M-Pesa.',
+    eyebrow: 'Fibre · FTTH outside plant',
+    h1: 'Fibre ISP management software: your plant, your clients and your billing on one map',
+    lede: [
+      'A fibre ISP runs on knowledge that usually lives in one technician’s head or a spreadsheet nobody trusts: which splitter feeds which ODP, how many ports are left on the pole outside a new estate, and who goes offline when a cable is cut.',
+      'WIFI.OS puts that outside plant on a live map next to your customers and their bills. Every client is connected to the ODP that feeds them, so capacity is counted from reality, a fault shows its blast radius in one tap, and the same client is invoiced, suspended and restored automatically through PPPoE billing.',
+    ],
+    sections: [
+      {
+        heading: 'Your outside plant, modelled properly',
+        points: [
+          { title: 'Plant on the map', body: 'OLTs, splitters, ODPs, poles and the cables between them, drawn on one live map, next to your radio towers if you run both.' },
+          { title: 'Capacity, counted live', body: 'Every splitter and ODP shows ports used and free, counted from the clients actually connected to it, never a spreadsheet that drifts out of date.' },
+          { title: 'Shortest cable route', body: 'Trace the cheapest fibre run between two points, with total metres and splice count, so you can quote a new connection quickly.' },
+          { title: 'Each client on their ODP', body: 'Pick the ODP that feeds a customer when you connect them, so every port and every customer are accounted for.' },
+        ],
+      },
+      {
+        heading: 'Faults: know who is affected before they call',
+        points: [
+          { title: 'Blast radius in one tap', body: 'Select a point that has failed and see every customer downstream of it, instead of guessing who to call.' },
+          { title: 'Send the nearest technician', body: 'Dispatch the closest technician to the fault, with the location and one-tap navigation on their phone.' },
+          { title: 'Billing that agrees with the network', body: 'FTTH clients are billed like any PPPoE line: anniversary invoices, a paybill account number each, suspension when overdue and instant restore when they pay.' },
+        ],
+      },
+    ],
+    steps: [
+      { t: 'Create your account', d: 'Choose yourname.wifios.co.ke.' },
+      { t: 'Draw your plant', d: 'Add your OLT, splitters, ODPs and cables on the map.' },
+      { t: 'Connect your clients', d: 'Import PPPoE users from your MikroTik and attach each to their ODP.' },
+      { t: 'Run it from one place', d: 'Capacity, faults, technicians and billing in one console.' },
+    ],
+    faqs: [
+      { q: 'Can I manage both fibre and wireless customers?', a: 'Yes. Fibre clients hang off ODPs and wireless clients off access points, both on the same map and billed by the same PPPoE billing engine.' },
+      { q: 'How does WIFI.OS know how many ODP ports are free?', a: 'Each client is attached to the ODP that feeds them, so used and free ports are counted from the actual connections rather than typed in by hand.' },
+      { q: 'What happens when a fibre cable or splitter fails?', a: 'Select the failed point on the map to see every customer downstream of it, then dispatch the nearest technician with the location on their phone.' },
+    ],
+    related: ['pppoe-billing-software-kenya', 'field-technician-dispatch', 'mikrotik-billing-software'],
+  },
+  {
+    slug: 'field-technician-dispatch',
+    label: 'Technician dispatch',
+    title: 'Field Technician Dispatch for ISPs in Kenya | WIFI.OS',
+    description:
+      'Dispatch the nearest technician to an ISP fault: live technician locations, tickets with the customer and site attached, one-tap navigation and an SMS on assignment.',
+    eyebrow: 'Field operations · ISPs & WISPs',
+    h1: 'Field technician dispatch for ISPs: the nearest tech, the right job, on their phone',
+    lede: [
+      'When a customer calls to say their internet is down, most ISPs start a round of phone calls: who is nearby, who has the ladder, where exactly does this customer live? Meanwhile the customer waits, and tells their neighbours.',
+      'WIFI.OS keeps your technicians, your customers and your network on the same map. A complaint becomes a ticket with the customer and the location attached, the nearest technician is suggested, and they get the job on their phone with one tap to navigate there.',
+    ],
+    sections: [
+      {
+        heading: 'From complaint to fixed',
+        points: [
+          { title: 'Tickets with context', body: 'Raise a complaint against a customer and the site, the location and the history come with it. Track it from open to resolved.' },
+          { title: 'Nearest technician, suggested', body: 'See where your technicians are and dispatch the closest one to the fault, with no radioing around asking who is nearby.' },
+          { title: 'Told by SMS', body: 'The technician gets an SMS the moment a job is assigned to them.' },
+          { title: 'Navigate in one tap', body: 'The job opens straight into Google Maps or Waze on the technician’s phone, from a field app on their home screen.' },
+        ],
+      },
+      {
+        heading: 'Built for a field team, not just the office',
+        points: [
+          { title: 'Roles that fit', body: 'Technicians see the jobs assigned to them and the network they work on, not your revenue. Owner, Admin, Customer Care and Technician each see only what they should.' },
+          { title: 'Location sharing they can see', body: 'Technicians share their location while signed in to the field app, with an always-visible indicator on their screen, so tracking is never silent.' },
+          { title: 'The whole network on one map', body: 'Towers, customers, routers, fibre and leads, colour-coded by status, so a dispatcher can see the fault and the team together.' },
+        ],
+      },
+    ],
+    steps: [
+      { t: 'Add your team', d: 'Invite technicians with the Technician role.' },
+      { t: 'Pin your network', d: 'Place towers, routers and customers on the map.' },
+      { t: 'Raise tickets', d: 'Customer care logs complaints against the customer.' },
+      { t: 'Dispatch', d: 'Assign the nearest technician; they navigate there from their phone.' },
+    ],
+    faqs: [
+      { q: 'Do technicians need a separate app?', a: 'No app store download. WIFI.OS installs as a web app on the technician’s home screen and hands navigation to Google Maps or Waze.' },
+      { q: 'Can technicians see our revenue?', a: 'No. The Technician role sees assigned jobs and the network map, not payments or financial reports. The owner controls each role’s permissions.' },
+      { q: 'How does WIFI.OS know which technician is nearest?', a: 'Technicians signed in to the field app share their location with the console, and the dispatcher sees the closest technician to the ticket’s location.' },
+    ],
+    related: ['fibre-isp-management-software', 'pppoe-billing-software-kenya', 'hotspot-billing-software-kenya'],
+  },
 ];
 
 export const solutionBySlug = (slug: string) => SOLUTIONS.find((s) => s.slug === slug);
