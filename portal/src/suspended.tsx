@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import { WifiOff, Loader2, Search } from 'lucide-react';
+import { SupportContext, SupportLine } from './support';
 
 interface Notice {
   provider: string;
+  support_phone?: string;
+  support_email?: string;
   paybill: string | null;
   how_to_pay: string;
   client?: {
@@ -148,6 +151,14 @@ export default function SuspendedNotice() {
               </p>
             )}
           </div>
+        )}
+
+        {notice && (
+          <SupportContext.Provider
+            value={{ phone: notice.support_phone || '', email: notice.support_email || '' }}
+          >
+            <SupportLine prompt="Paid and still not back online?" prominent />
+          </SupportContext.Provider>
         )}
       </div>
     </div>
