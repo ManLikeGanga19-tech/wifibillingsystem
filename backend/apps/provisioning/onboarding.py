@@ -91,20 +91,12 @@ def _walled_garden(router: Router) -> list[str]:
     """The suspended walled garden, mirroring MikroTikRestAdapter.ensure_suspend_enforcement
     (which also re-asserts it hourly). A suspended PPPoE session or static IP lands in
     `wifios-suspended`; these rules let that list reach only the pay hosts."""
-    from .adapters.mikrotik import (
-        PAY_ADDRESS_LIST as PAY,
-    )
-    from .adapters.mikrotik import (
-        SUSPEND_PROXY_PORT as PORT,
-    )
-    from .adapters.mikrotik import (
-        SUSPEND_TAG as TAG,
-    )
-    from .adapters.mikrotik import (
-        SUSPENDED_ADDRESS_LIST as SUSP,
-    )
+    from .adapters import mikrotik as mt
     from .enforcement import suspend_targets
 
+    PAY, PORT, TAG, SUSP = (
+        mt.PAY_ADDRESS_LIST, mt.SUSPEND_PROXY_PORT, mt.SUSPEND_TAG, mt.SUSPENDED_ADDRESS_LIST
+    )
     hosts, redirect = suspend_targets(router)
     lines = [
         "# --- 7b. Suspended walled garden: an overdue line reaches the pay page, nothing else ---",
