@@ -13,15 +13,21 @@ export default function PortalPreview({
   brand,
   name,
   logo,
+  tagline,
+  support,
 }: {
   templateId: string;
   brand: BrandLike;
   name: string;
   logo?: string;
+  /** The ISP's tagline; a neutral one when they haven't set it. */
+  tagline?: string;
+  /** The ISP's support phone/email, shown where a stuck customer looks for help. */
+  support?: string;
 }) {
   const tpl = resolveTemplate(templateId);
   const vars = templateVars(tpl, brand) as CSSProperties;
-  const tagline = 'Fast WiFi. Lipa na M-Pesa.';
+  const shownTagline = tagline || 'Fast WiFi. Lipa na M-Pesa.';
 
   const card: CSSProperties = {
     background: 'var(--pt-card-bg)',
@@ -55,7 +61,7 @@ export default function PortalPreview({
         </div>
         <div className="min-w-0">
           <div className="font-bold text-[15px] leading-none tracking-tight truncate">{name}</div>
-          <div className="text-[11px] opacity-70 truncate">{tagline}</div>
+          <div className="text-[11px] opacity-70 truncate">{shownTagline}</div>
         </div>
       </div>
 
@@ -106,7 +112,7 @@ export default function PortalPreview({
         className="mt-5 text-[10px] opacity-60 text-center"
         style={{ color: 'var(--pt-header-fg)' }}
       >
-        Need help? Call your provider.
+        Need help? {support || 'Call your provider.'}
       </div>
     </div>
   );

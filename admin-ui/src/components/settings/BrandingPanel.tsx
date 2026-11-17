@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Image as ImageIcon, Loader2, Trash2, Upload, Wifi } from 'lucide-react';
+import { Image as ImageIcon, Loader2, Trash2, Upload } from 'lucide-react';
 import { api, ApiError, Branding } from '../../api/client';
 import { Btn, Field, inputCls, Panel, toast } from '../ui';
+import PhoneFrame from './PhoneFrame';
+import PortalPreview from './PortalPreview';
 
 /**
  * Branding — the first thing that makes WIFI.OS feel like the ISP's own product. Edit on
@@ -170,59 +172,36 @@ export default function BrandingPanel() {
         </Btn>
       </div>
 
-      {/* Live preview — a mini captive portal on a phone */}
+      {/* Live preview — the real captive portal, on the same phone the marketing site uses */}
       <div className="lg:sticky lg:top-4 self-start">
         <p className="mb-2 text-[10px] font-bold font-mono uppercase tracking-widest text-[#141414]/50">
           Your customer sees
         </p>
-        <div className="mx-auto w-full max-w-[280px] rounded-[2rem] border-[6px] border-[#141414] bg-[#141414] p-1.5">
-          <div className="overflow-hidden rounded-[1.5rem] bg-[#E4E3E0] p-4">
-            <div className="flex items-center gap-2.5">
-              <div
-                className="grid h-9 w-9 shrink-0 place-items-center"
-                style={{ background: b.logo ? 'transparent' : b.primary_color }}
-              >
-                {b.logo ? (
-                  <img src={b.logo} alt="" className="max-h-9 max-w-9 object-contain" />
-                ) : (
-                  <Wifi className="h-5 w-5 text-white" />
-                )}
-              </div>
-              <div className="min-w-0">
-                <p className="truncate text-sm font-bold" style={{ color: b.primary_color }}>
-                  {shownName}
-                </p>
-                <p className="truncate text-[10px] text-[#141414]/60">{b.tagline || 'Buy WiFi with M-Pesa'}</p>
-              </div>
-            </div>
-
-            <div className="mt-4 space-y-2">
-              {[
-                ['1 Hour Express', 'KSh 20'],
-                ['Daily Unlimited', 'KSh 100'],
-              ].map(([name, price]) => (
-                <div key={name} className="flex items-center justify-between border border-[#141414] bg-white p-2.5">
-                  <span className="text-xs font-bold">{name}</span>
-                  <span className="text-sm font-black" style={{ color: b.accent_color }}>
-                    {price}
-                  </span>
-                </div>
-              ))}
-              <button
-                className="mt-1 w-full py-2.5 text-center text-xs font-bold uppercase text-white"
-                style={{ background: b.accent_color }}
-              >
-                Pay with M-Pesa
-              </button>
-            </div>
-
-            {(b.support_phone || b.support_email) && (
-              <p className="mt-3 text-center text-[9px] text-[#141414]/50">
-                Need help? {b.support_phone || b.support_email}
-              </p>
-            )}
-          </div>
-        </div>
+        <PhoneFrame>
+          <PortalPreview
+            templateId={b.portal_template}
+            brand={{ accent_color: b.accent_color, background_image: b.background_image }}
+            name={shownName}
+            logo={b.logo}
+            tagline={b.tagline}
+            support={b.support_phone || b.support_email}
+          />
+        </PhoneFrame>
+        <ol className="mx-auto mt-4 max-w-[280px] space-y-1.5 font-mono text-[11px] text-[#141414]/60">
+          {[
+            'They join your WiFi and this page opens by itself.',
+            'They pick a plan and pay with M-Pesa on the same phone.',
+            'They are online the moment the payment lands. No app, no signup.',
+          ].map((step, i) => (
+            <li key={step} className="flex gap-2">
+              <span className="font-bold text-[#141414]">{i + 1}.</span>
+              <span>{step}</span>
+            </li>
+          ))}
+        </ol>
+        <p className="mx-auto mt-2 max-w-[280px] text-[10px] text-[#141414]/45">
+          Layout and background come from your portal template in Settings &gt; Hotspot.
+        </p>
       </div>
     </div>
   );

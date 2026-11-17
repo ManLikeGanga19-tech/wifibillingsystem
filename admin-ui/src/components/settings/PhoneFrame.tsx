@@ -1,72 +1,50 @@
 import { ReactNode } from 'react';
 
 /**
- * A phone chrome for previewing the captive portal exactly as a subscriber meets it — the
- * same mobile framing the marketing site uses, rebuilt in CSS so the live preview scales.
- * `scale` shrinks the whole device for the card grid; the full-screen modal renders it at 1.
+ * The phone the captive portal is previewed on. It is the SAME device frame the marketing
+ * site uses to show a customer buying WiFi by M-Pesa (marketing/src/components/Media.astro,
+ * the `frame: 'phone'` slot): an ink bezel, rounded screen, speaker pill. An ISP sees their
+ * portal exactly the way the product is explained to them.
+ *
+ * The screen content is laid out at a real phone width (CONTENT_W) and scaled to fit the
+ * bezel as a whole, so the portal keeps its true proportions instead of re-flowing into a
+ * squeezed column. `width` sizes the whole device (the marketing frame is 280px).
  */
+const CONTENT_W = 300;
+/** Screen height : width of a modern phone (~19.5:9). */
+const SCREEN_RATIO = 2.05;
+/** Bezel: 6px ink border + 6px (p-1.5) inner padding, each side. */
+const BEZEL = 12;
+
 export default function PhoneFrame({
   children,
-  scale = 1,
+  width = 280,
 }: {
   children: ReactNode;
-  scale?: number;
+  width?: number;
 }) {
-  // A fixed device size, scaled as a whole — so the screen's contents keep their real
-  // proportions rather than being squashed.
-  const W = 300;
-  const H = 620;
+  const screenW = width - BEZEL * 2;
+  const screenH = Math.round(screenW * SCREEN_RATIO);
+  const scale = screenW / CONTENT_W;
   return (
-    <div
-      style={{
-        width: W * scale,
-        height: H * scale,
-        // Keep layout size in step with the visual scale.
-        position: 'relative',
-      }}
-    >
-      <div
-        style={{
-          width: W,
-          height: H,
-          transform: `scale(${scale})`,
-          transformOrigin: 'top left',
-          borderRadius: 42,
-          background: '#0b0b0d',
-          padding: 11,
-          boxShadow: '0 24px 60px rgba(0,0,0,0.35), inset 0 0 0 2px #26262b',
-          position: 'absolute',
-          top: 0,
-          left: 0,
-        }}
-      >
-        {/* the screen */}
+    <div className="mx-auto" style={{ width }}>
+      <div className="rounded-[2.3rem] border-[6px] border-[#141414] bg-[#141414] p-1.5 shadow-[0_10px_40px_rgba(20,20,20,0.25)]">
         <div
-          style={{
-            width: '100%',
-            height: '100%',
-            borderRadius: 32,
-            overflow: 'hidden',
-            position: 'relative',
-            background: '#fff',
-          }}
+          className="relative overflow-hidden rounded-[1.7rem] bg-black"
+          style={{ width: screenW, height: screenH }}
         >
-          {/* notch */}
+          <div className="absolute left-1/2 top-2 z-10 h-1.5 w-14 -translate-x-1/2 rounded-full bg-[#141414]/30 ring-1 ring-white/40" />
           <div
+            className="overflow-y-auto"
             style={{
-              position: 'absolute',
-              top: 0,
-              left: '50%',
-              transform: 'translateX(-50%)',
-              width: 128,
-              height: 24,
-              background: '#0b0b0d',
-              borderBottomLeftRadius: 14,
-              borderBottomRightRadius: 14,
-              zIndex: 5,
+              width: CONTENT_W,
+              height: screenH / scale,
+              transform: `scale(${scale})`,
+              transformOrigin: 'top left',
             }}
-          />
-          <div style={{ width: '100%', height: '100%', overflowY: 'auto' }}>{children}</div>
+          >
+            {children}
+          </div>
         </div>
       </div>
     </div>
