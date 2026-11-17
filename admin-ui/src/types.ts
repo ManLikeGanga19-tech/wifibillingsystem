@@ -7,6 +7,8 @@ export interface BandwidthProfile {
   validityDays: number; // e.g. 1 for Daily, 30 for Monthly, 0.04 for 1 hour
   validityLabel: string; // e.g. "1 Hour", "Daily", "Weekly", "Monthly"
   sharedUsersLimit: number; // e.g. 1 for single device
+  /** Total data allowed for the bundle, in MB. null/undefined = unlimited. */
+  dataCapMb?: number | null;
   description?: string;
   isActive: boolean;
 }
