@@ -30,7 +30,7 @@ from apps.billing.services import WalletError, request_payout
 from apps.core.models import Operator
 from apps.core.settlement import MAX_ATTEMPTS, MAX_CHANGE_ATTEMPTS
 
-from .factories import OperatorFactory, PppoeClientFactory, UserFactory
+from .factories import OperatorFactory, PppoeClientFactory, UserFactory, mpesa_code
 
 pytestmark = pytest.mark.django_db
 
@@ -77,7 +77,7 @@ def pay_out(operator, user, amount="1000"):
         amount=Decimal(amount),
         user=user,
     )
-    return mark_payout_paid(p, by=user, mpesa_reference="REF123")
+    return mark_payout_paid(p, by=user, mpesa_reference=mpesa_code())
 
 
 class TestPlugAndPlay:
@@ -455,7 +455,7 @@ class TestAccountTakeover:
 
         from apps.billing.services import mark_payout_paid
 
-        mark_payout_paid(first, by=owner, mpesa_reference="X")
+        mark_payout_paid(first, by=owner, mpesa_reference=mpesa_code())
 
         # ...and the drain stops here. One payout, not the balance.
         with pytest.raises(WalletError, match="Confirm your last payout"):

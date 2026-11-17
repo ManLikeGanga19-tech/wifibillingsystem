@@ -29,7 +29,7 @@ from apps.accounts.models import Role
 from apps.billing.models import LedgerEntry
 from apps.core.models import Operator
 
-from .factories import OperatorFactory, UserFactory, enrol_mfa, mfa_code
+from .factories import OperatorFactory, UserFactory, enrol_mfa, mfa_code, mpesa_code
 
 pytestmark = pytest.mark.django_db
 
@@ -200,7 +200,7 @@ class TestWithdrawingNeedsTheSecondFactor:
         from apps.billing.services import mark_payout_paid
 
         payout = Payout.objects.get(pk=first.json()["id"])
-        mark_payout_paid(payout, by=owner, mpesa_reference="X")
+        mark_payout_paid(payout, by=owner, mpesa_reference=mpesa_code())
         c.post(
             "/api/v1/operator/settlement/confirm/",
             {"code": payout.confirmation_code},

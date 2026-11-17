@@ -68,14 +68,26 @@ def reconcile_pending_transactions():
             mark_reconciled_success(tx, resp)
             settled += 1
         elif result_code:
-            tx.status = (
-                Transaction.Status.TIMEOUT
-                if result_code == "1037"
-                else Transaction.Status.FAILED
-            )
-            tx.result_code = int(result_code) if result_code.lstrip("-").isdigit() else None
-            tx.result_desc = str(resp.get("ResultDesc", ""))[:255]
-            tx.save()
+            from django.db import transaction as db_transaction
+
+            # Re-read UNDER A LOCK. The Safaricom callback may have settled this payment
+            # (SUCCESS, wallet credited, customer connected) while we were asking Daraja.
+            # Saving the copy loaded before that would overwrite SUCCESS with FAILED.
+            with db_transaction.atomic():
+                locked = Transaction.objects.select_for_update().get(pk=tx.pk)
+                if locked.is_terminal:
+                    continue
+                locked.status = (
+                    Transaction.Status.TIMEOUT
+                    if result_code == "1037"
+                    else Transaction.Status.FAILED
+                )
+                locked.result_code = (
+                    int(result_code) if result_code.lstrip("-").isdigit() else None
+                )
+                locked.result_desc = str(resp.get("ResultDesc", ""))[:255]
+                locked.reconcile_attempts = tx.reconcile_attempts
+                locked.save()
             settled += 1
         else:
             tx.save(update_fields=["reconcile_attempts", "updated_at"])

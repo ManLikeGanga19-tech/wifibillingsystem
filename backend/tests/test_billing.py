@@ -24,6 +24,7 @@ from .factories import (
     UserFactory,
     enrol_mfa,
     mfa_code,
+    mpesa_code,
 )
 
 pytestmark = pytest.mark.django_db
@@ -150,7 +151,7 @@ class TestPayouts:
         user = UserFactory(operator=operator, is_staff=True)
         payout = self._withdraw(operator, Decimal("500.00"), user)
         admin = UserFactory(operator=None, is_staff=True, is_superuser=True)
-        mark_payout_paid(payout, by=admin, mpesa_reference="QGH12345")
+        mark_payout_paid(payout, by=admin, mpesa_reference=mpesa_code())
         payout.refresh_from_db()
         assert payout.status == Payout.Status.PAID
         assert wallet_balance(operator) == Decimal("500.00")  # debit stays
@@ -168,7 +169,7 @@ class TestPayouts:
         user = UserFactory(operator=operator, is_staff=True)
         payout = self._withdraw(operator, Decimal("500.00"), user)
         admin = UserFactory(operator=None, is_staff=True, is_superuser=True)
-        mark_payout_paid(payout, by=admin, mpesa_reference="QGH12345")
+        mark_payout_paid(payout, by=admin, mpesa_reference=mpesa_code())
         with pytest.raises(WalletError, match="already"):
             reject_payout(payout, by=admin, note="oops")
 
