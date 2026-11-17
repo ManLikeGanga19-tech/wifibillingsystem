@@ -31,7 +31,7 @@ from .governance_views import (
     ImpersonationViewSet,
     StartImpersonationView,
 )
-from .health_views import PlatformHealthView
+from .health_views import PlatformHealthView, PlatformJobsView, PlatformRunJobView
 from .hotspot_settings_views import HotspotSettingsView
 from .settlement_views import ConfirmPayoutView, SettlementView
 from .tenant_views import (
@@ -118,6 +118,8 @@ urlpatterns = [
     path("platform/risk/", PlatformRiskView.as_view(), name="platform-risk"),
     path("platform/search/", PlatformSearchView.as_view(), name="platform-search"),
     path("platform/health/", PlatformHealthView.as_view(), name="platform-health"),
+    path("platform/jobs/", PlatformJobsView.as_view(), name="platform-jobs"),
+    path("platform/jobs/run/", PlatformRunJobView.as_view(), name="platform-jobs-run"),
     # Impersonation is a recorded act, not a header flip — these are the only doors
     path(
         "platform/impersonation/start/",
