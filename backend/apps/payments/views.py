@@ -1,3 +1,4 @@
+import hmac
 import json
 import logging
 
@@ -42,6 +43,13 @@ from .serializers import (
 from .services import ProvisioningUnavailable, initiate_stk_push, process_stk_callback
 
 logger = logging.getLogger(__name__)
+
+
+def _token_ok(token: str) -> bool:
+    """Constant-time check of the Safaricom callback token. A plain != leaks, through response
+    timing, how much of a guess was right. And an unset token must never match an empty one."""
+    expected = settings.DARAJA_CALLBACK_TOKEN or ""
+    return bool(expected) and hmac.compare_digest(token.encode(), expected.encode())
 
 
 @extend_schema(request=STKPushRequestSerializer, responses=OBJECT_RESPONSE,
@@ -190,7 +198,7 @@ class DarajaCallbackView(View):
     Daraja does not retry storms. The URL embeds a secret token."""
 
     def post(self, request, token):
-        if token != settings.DARAJA_CALLBACK_TOKEN:
+        if not _token_ok(token):
             raise Http404
         try:
             payload = json.loads(request.body.decode("utf-8"))
@@ -211,7 +219,7 @@ class C2BConfirmationView(View):
     TransID; matches the account number (BillRefNumber) to a client. Always 200."""
 
     def post(self, request, token):
-        if token != settings.DARAJA_CALLBACK_TOKEN:
+        if not _token_ok(token):
             raise Http404
         from .c2b import process_c2b_confirmation
 
@@ -229,7 +237,7 @@ class C2BValidationView(View):
     calls this before confirmation when validation is enabled on the shortcode."""
 
     def post(self, request, token):
-        if token != settings.DARAJA_CALLBACK_TOKEN:
+        if not _token_ok(token):
             raise Http404
         from .c2b import find_client
 

@@ -4,6 +4,7 @@ from .base import (
     ActiveSession,
     DeviceInfo,
     HostEntry,
+    HotspotUser,
     InterfaceRate,
     PppoeSecret,
     ProvisioningAdapter,
@@ -174,6 +175,38 @@ class DummyAdapter(ProvisioningAdapter):
         DummyAdapter.calls.append(("logout_device", mac))
         DummyAdapter.logged_in.discard(mac)
         return ProvisionResult(ok=True, message=f"dummy logout {mac}")
+
+    # -- Enforcement --------------------------------------------------------
+    #: Tests set this to drive the reconciler: the hotspot users "on the router".
+    hotspot_users: list = []
+    #: Tests set this to make the router unreachable for enforcement calls.
+    enforcement_fails: bool = False
+
+    def list_hotspot_users(self) -> list[HotspotUser]:
+        if DummyAdapter.enforcement_fails:
+            from .base import ProvisioningError
+
+            raise ProvisioningError("dummy router unreachable")
+        return [
+            u if isinstance(u, HotspotUser) else HotspotUser(**u)
+            for u in DummyAdapter.hotspot_users
+        ]
+
+    def remove_hotspot_user(self, username: str) -> ProvisionResult:
+        DummyAdapter.calls.append(("remove_hotspot_user", username))
+        DummyAdapter.hotspot_users = [
+            u for u in DummyAdapter.hotspot_users
+            if (u.username if isinstance(u, HotspotUser) else u["username"]) != username
+        ]
+        return ProvisionResult(ok=True)
+
+    def ensure_suspend_enforcement(self, *, pay_hosts, redirect_url) -> ProvisionResult:
+        if DummyAdapter.enforcement_fails:
+            from .base import ProvisioningError
+
+            raise ProvisioningError("dummy router unreachable")
+        DummyAdapter.calls.append(("suspend_enforcement", tuple(pay_hosts), redirect_url))
+        return ProvisionResult(ok=True, message="walled garden enforced")
 
     # -- Captive portal ---------------------------------------------------
     #: Tests set this to make a router refuse the new address, so the "one router did not

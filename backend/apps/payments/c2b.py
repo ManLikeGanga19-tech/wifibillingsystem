@@ -37,7 +37,17 @@ def process_c2b_confirmation(payload: dict) -> C2BPayment | None:
         return existing  # replayed confirmation — no double credit
 
     bill_ref = payload.get("BillRefNumber", "")
-    amount = Decimal(str(payload.get("TransAmount", "0") or "0"))
+    try:
+        amount = Decimal(str(payload.get("TransAmount", "0") or "0"))
+    except ArithmeticError:
+        amount = Decimal("0")
+    if not amount.is_finite() or amount <= 0:
+        # Safaricom never confirms a zero or negative payment. One that claims to is malformed
+        # or forged, and must not touch anyone's balance.
+        logger.error(
+            "C2B %s with non-positive amount %r ignored", trans_id, payload.get("TransAmount")
+        )
+        return None
     client = find_client(bill_ref)
 
     from apps.billing.tariffs import collection_cost

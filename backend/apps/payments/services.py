@@ -116,6 +116,20 @@ def _parse_callback_metadata(stk_callback: dict) -> dict:
     return {item.get("Name"): item.get("Value") for item in items}
 
 
+def _paid_amount(meta: dict):
+    """The Amount the callback says was paid, or None if it doesn't say (older gateway
+    shapes). Unparseable counts as zero, i.e. "not paid"."""
+    from decimal import Decimal, InvalidOperation
+
+    if "Amount" not in meta:
+        return None
+    try:
+        value = Decimal(str(meta["Amount"]))
+    except (InvalidOperation, ValueError):
+        return Decimal("0")
+    return value if value.is_finite() else Decimal("0")
+
+
 def process_stk_callback(payload: dict) -> Transaction | None:
     """Idempotent on CheckoutRequestID. Safe to call any number of times with the
     same payload — only the first call on a pending transaction has effects."""
@@ -144,10 +158,19 @@ def process_stk_callback(payload: dict) -> Transaction | None:
         tx.result_code = int(stk.get("ResultCode", -1))
         tx.result_desc = str(stk.get("ResultDesc", ""))[:255]
 
-        if tx.result_code == 0:
+        meta = _parse_callback_metadata(stk) if tx.result_code == 0 else {}
+        paid = _paid_amount(meta)
+        if tx.result_code == 0 and paid is not None and paid < tx.amount:
+            # A "success" for LESS than we asked. An STK push fixes the amount, so a genuine
+            # Safaricom callback can't do this. It's tampering or a gateway bug, and either way
+            # it buys nothing. Recorded, flagged, never provisioned.
+            tx.mpesa_receipt = str(meta.get("MpesaReceiptNumber", ""))[:30]
+            tx.status = Transaction.Status.FAILED
+            tx.result_desc = f"Amount mismatch: paid {paid}, expected {tx.amount}"[:255]
+            logger.error("Tx %s: callback amount %s < expected %s", tx.pk, paid, tx.amount)
+        elif tx.result_code == 0:
             from apps.billing.tariffs import collection_cost
 
-            meta = _parse_callback_metadata(stk)
             tx.mpesa_receipt = str(meta.get("MpesaReceiptNumber", ""))[:30]
             tx.status = Transaction.Status.SUCCESS
             tx.platform_cost = collection_cost(tx.amount)

@@ -74,6 +74,78 @@ def _mgmt_lockdown() -> list[str]:
     ]
 
 
+def _tagged_add(menu: str, comment: str, body: str, *, top: bool) -> str:
+    """Find-or-add a rule by its comment. `top` puts it above the router's existing rules (so
+    an ISP's "accept established" can't shadow it) without failing on an empty list."""
+    add = f'{menu} add {body} comment="{comment}"'
+    if not top:
+        return f':if ([{menu} find comment="{comment}"]="") do={{ {add} }}'
+    return (
+        f':if ([{menu} find comment="{comment}"]="") do={{ '
+        f":if ([:len [{menu} find dynamic=no]] > 0) do={{ {add} place-before=0 }} "
+        f"else={{ {add} }} }}"
+    )
+
+
+def _walled_garden(router: Router) -> list[str]:
+    """The suspended walled garden, mirroring MikroTikRestAdapter.ensure_suspend_enforcement
+    (which also re-asserts it hourly). A suspended PPPoE session or static IP lands in
+    `wifios-suspended`; these rules let that list reach only the pay hosts."""
+    from .adapters.mikrotik import (
+        PAY_ADDRESS_LIST as PAY,
+    )
+    from .adapters.mikrotik import (
+        SUSPEND_PROXY_PORT as PORT,
+    )
+    from .adapters.mikrotik import (
+        SUSPEND_TAG as TAG,
+    )
+    from .adapters.mikrotik import (
+        SUSPENDED_ADDRESS_LIST as SUSP,
+    )
+    from .enforcement import suspend_targets
+
+    hosts, redirect = suspend_targets(router)
+    lines = [
+        "# --- 7b. Suspended walled garden: an overdue line reaches the pay page, nothing else ---",
+        f"/ppp profile set [find name=wifios-suspended] address-list={SUSP}",
+    ]
+    for host in hosts:
+        lines.append(
+            f':if ([/ip firewall address-list find list={PAY} address="{host}"]="") do={{ '
+            f'/ip firewall address-list add list={PAY} address="{host}" comment="{TAG} pay" }}'
+        )
+    lines += [
+        f"/ip proxy set enabled=yes port={PORT}",
+        _tagged_add(
+            "/ip proxy access", f"{TAG} redirect",
+            f'action=redirect action-data="{redirect}"', top=True,
+        ),
+    ]
+    # place-before=0 puts each rule at the top, so add them in REVERSE of the wanted order.
+    nat = [
+        (f"{TAG} dns udp", f"chain=dstnat src-address-list={SUSP} protocol=udp dst-port=53 "
+                           "action=redirect to-ports=53"),
+        (f"{TAG} dns tcp", f"chain=dstnat src-address-list={SUSP} protocol=tcp dst-port=53 "
+                           "action=redirect to-ports=53"),
+        (f"{TAG} http", f"chain=dstnat src-address-list={SUSP} dst-address-list=!{PAY} "
+                        f"protocol=tcp dst-port=80 action=redirect to-ports={PORT}"),
+    ]
+    filt = [
+        (f"{TAG} proxy guard", f"chain=input protocol=tcp dst-port={PORT} "
+                               f"src-address-list=!{SUSP} action=drop"),
+        (f"{TAG} allow pay", f"chain=forward src-address-list={SUSP} dst-address-list={PAY} "
+                             "action=accept"),
+        (f"{TAG} allow pay return", f"chain=forward src-address-list={PAY} "
+                                    f"dst-address-list={SUSP} action=accept"),
+        (f"{TAG} drop out", f"chain=forward src-address-list={SUSP} action=drop"),
+        (f"{TAG} drop in", f"chain=forward dst-address-list={SUSP} action=drop"),
+    ]
+    lines += [_tagged_add("/ip firewall nat", c, b, top=True) for c, b in reversed(nat)]
+    lines += [_tagged_add("/ip firewall filter", c, b, top=True) for c, b in reversed(filt)]
+    return lines
+
+
 def generate_setup_script(router: Router) -> str:
     """Return the one-paste RouterOS script for this router.
 
@@ -151,7 +223,9 @@ def generate_setup_script(router: Router) -> str:
         "/ip dhcp-server set [find name=hs-dhcp] interface=vlan-hotspot address-pool=hs-pool }",
         f':if ([/ip dhcp-server network find address={HOTSPOT_NETWORK}]="") do={{ '
         f"/ip dhcp-server network add address={HOTSPOT_NETWORK} gateway={HOTSPOT_GATEWAY} "
-        "dns-server=8.8.8.8,1.1.1.1 }",
+        # The router answers DNS for the hotspot: lookups never leave for outside resolvers,
+        # which is one less channel to tunnel through before paying.
+        f"dns-server={HOTSPOT_GATEWAY} }}",
         "/ip dns set allow-remote-requests=yes",
         "",
         "# --- 5. NAT: both customer nets reach the internet via ether1 ---",
@@ -195,6 +269,8 @@ def generate_setup_script(router: Router) -> str:
         "/ip firewall filter add chain=forward action=drop "
         f'src-address=10.6.0.0/24 dst-address={HOTSPOT_NETWORK} comment="wifi.os iso ppp-hs" }}',
         *_mgmt_lockdown(),
+        "",
+        *_walled_garden(router),
     ]
 
     if wg_stanza:
