@@ -104,18 +104,25 @@ def url_for(operator: Operator) -> str:
     return f"https://{domain_for(operator)}"
 
 
-def portal_url_for(operator: Operator) -> str:
-    """Where a ROUTER should send a customer's phone.
+#: Where the captive portal (the payment wall) lives on every ISP's own host. The ROOT of
+#: <slug>.wifios.co.ke is the ISP's staff console (a login page); the edge Caddy serves the
+#: portal only under /portal/. Sending customers to the root put them on a login page.
+PORTAL_PATH = "/portal"
 
-    In production this is the ISP's own subdomain. In dev/staging that name does not
-    resolve from a phone on a test hotspot, so PORTAL_BASE_URL (an ngrok tunnel, say)
-    overrides it — the router still works, and the console still tells the truth about
-    what the address will be.
+
+def portal_url_for(operator: Operator) -> str:
+    """Where a ROUTER should send a customer's phone: THIS ISP's own payment wall,
+    https://<their-slug>.wifios.co.ke/portal.
+
+    PORTAL_BASE_URL (an ngrok tunnel to the portal dev server) overrides it ONLY in
+    development (DEBUG). It is one address for every ISP, so honouring it in production
+    would send every ISP's customers to the same place, one ISP's portal for all of them,
+    which the tenancy rule forbids. Production always answers per ISP.
     """
     override = getattr(settings, "PORTAL_BASE_URL", "")
-    if override:
+    if override and settings.DEBUG:
         return override.rstrip("/")
-    return url_for(operator)
+    return f"{url_for(operator)}{PORTAL_PATH}"
 
 
 def in_grace(operator: Operator) -> bool:

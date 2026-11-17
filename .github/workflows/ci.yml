@@ -278,6 +278,10 @@ jobs:
           # brief api swap (see Caddyfile api_backend), so the rollout is invisible to ISPs.
           $C up -d --wait
           $C restart caddy
+          # Point every router's captive portal at its own ISP's payment wall now, not at the
+          # next hourly heal. Best-effort: an offline router must not fail the deploy (the
+          # hourly heal retries it).
+          $C exec -T api python manage.py repoint_portals || echo "repoint_portals: see output above"
           $C ps --format '{{.Name}} {{.State}}'
           REMOTE
 

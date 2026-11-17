@@ -237,6 +237,7 @@ docs.wifios.co.ke {
 
 	# The captive portal: what an ISP's CUSTOMERS see when they connect to the wifi.
 	# The router's walled garden redirects here.
+	redir /portal /portal/ permanent
 	handle /portal/* {
 		uri strip_prefix /portal
 		reverse_proxy portal:80

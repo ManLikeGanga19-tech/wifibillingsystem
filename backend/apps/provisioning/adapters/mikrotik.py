@@ -1202,10 +1202,15 @@ class MikroTikRestAdapter(ProvisioningAdapter):
         self.ensure_portal_reachable([host])
         try:
             with self._client() as client:
-                # 2. Rewrite the login page.
+                # 2. Rewrite the login page, unless it already says exactly this. The hourly
+                # heal calls this on every router; a no-op must not touch the file, or a
+                # customer arriving mid-rewrite would find no login page at all.
                 files = client.get("/file", params={"name": "hotspot/login.html"})
                 files.raise_for_status()
-                for existing_file in files.json():
+                current = files.json()
+                if len(current) == 1 and current[0].get("contents") == login_html:
+                    return ProvisionResult(ok=True, message=f"portal already -> {host}")
+                for existing_file in current:
                     client.delete(f"/file/{existing_file['.id']}").raise_for_status()
                 client.put(
                     "/file",
