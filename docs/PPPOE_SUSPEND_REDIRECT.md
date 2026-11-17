@@ -53,8 +53,28 @@ static client:
 Validation refuses subnets wider than /16, overlapping the hotspot/PPPoE planes, or leaving an
 existing static client outside; a client IP outside the router's subnets is refused. The lists
 are re-synced on every static client change and by the 10-min reconciler. Blank = off (rules
-removed). Residual: a squatter copying an ACTIVE client's IP collides with them (ARP conflict);
-that needs ARP binding, not done here.
+removed).
+
+### Device binding (ARP binding)
+
+A static client can be **bound** to its device (`Client.static_mac`): learned from the router's
+ARP table at install, or set with **Bind device** in the console (re-bind when the customer's
+equipment is replaced). For a bound client:
+
+| Where | Rule |
+|---|---|
+| chain `wifios-static` | `src-address=<ip> src-mac-address=<mac>` -> return (one rule per bound client, above the drop) |
+| address-list `wifios-static-ok` | the bound IP is NOT listed, so the IP alone lets nothing through |
+| `/ip arp` | static pin `<ip> -> <mac>` on the interface the router learned it on (comment `wifi.os: static pin`) |
+
+So someone copying a live customer's IP from another device is dropped, and can't pull the
+customer's downloads to themselves by answering ARP for it. A client that is offline when we sync
+has no learned interface yet; its pin is added by the reconciler once it is seen. Unbound clients
+keep the IP-only fallback (shown as "unbound" in the clients list).
+
+Every query behind this is keyed on the router AND its operator: one ISP's clients, bindings,
+subnets or portal host can never be pushed to another ISP's router (tests/test_static_binding.py,
+"STRICT TENANT ISOLATION").
 
 ## Portal reachability (hotspot)
 

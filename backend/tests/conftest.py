@@ -18,6 +18,7 @@ def _reset_dummies():
     DummyAdapter.login_fails = False
     DummyAdapter.hotspot_users = []
     DummyAdapter.enforcement_fails = False
+    DummyAdapter.arp = {}
     DummyAdapter.pppoe_secrets = []
     DummyProvider.sent = []
     yield

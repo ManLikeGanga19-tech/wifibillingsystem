@@ -62,33 +62,41 @@ def ensure_portal_reachable(router):
     return get_adapter(router).ensure_portal_reachable(hosts)
 
 
-def static_allowlist_targets(router) -> tuple[list[str], list[str]]:
-    """(declared static subnets, the IPs allowed to use them): every provisioned static
-    client on this router, active or suspended. Pending installs aren't on the router yet;
-    cancelled ones must not be let back through."""
+def static_allowlist_targets(router) -> tuple[list[str], list[str], list[tuple[str, str]]]:
+    """(declared static subnets, unbound IPs allowed, (ip, mac) bindings) for this router.
+
+    Only provisioned static clients of THIS router count (active or suspended; pending
+    installs aren't on the router yet, cancelled ones must not be let back through). The
+    query is keyed on the router itself, which belongs to exactly one ISP, so one ISP's
+    clients can never open another ISP's router.
+    """
     from apps.pppoe.models import Client
 
     subnets = [str(n) for n in router.static_networks]
     if not subnets:
-        return [], []
-    ips = sorted(
-        set(
-            Client.objects.filter(
-                router=router,
-                connection_type=Client.Connection.STATIC,
-                status__in=Client.ACTIVE_STATUSES,
-            )
-            .exclude(static_ip__isnull=True)
-            .values_list("static_ip", flat=True)
+        return [], [], []
+    rows = (
+        Client.objects.filter(
+            router=router,
+            operator_id=router.operator_id,  # belt and braces: never another ISP's client
+            connection_type=Client.Connection.STATIC,
+            status__in=Client.ACTIVE_STATUSES,
         )
+        .exclude(static_ip__isnull=True)
+        .values_list("static_ip", "static_mac")
     )
-    return subnets, ips
+    bindings = sorted({(ip, mac.upper()) for ip, mac in rows if mac})
+    bound = {ip for ip, _ in bindings}
+    unbound = sorted({ip for ip, mac in rows if not mac and ip not in bound})
+    return subnets, unbound, bindings
 
 
 def ensure_static_allowlist(router):
     """Push this router's static allow-list (or switch it off if no subnets are declared)."""
-    subnets, ips = static_allowlist_targets(router)
-    return get_adapter(router).ensure_static_allowlist(subnets=subnets, allowed_ips=ips)
+    subnets, ips, bindings = static_allowlist_targets(router)
+    return get_adapter(router).ensure_static_allowlist(
+        subnets=subnets, allowed_ips=ips, bindings=bindings
+    )
 
 
 def sync_static_allowlist(router) -> None:
@@ -123,7 +131,9 @@ def _paid_sessions(router, session_ids):
 
     now = timezone.now()
     return set(
-        Session.objects.filter(pk__in=session_ids, router=router)
+        Session.objects.filter(
+            pk__in=session_ids, router=router, operator_id=router.operator_id
+        )
         .filter(
             Q(status=Session.Status.PENDING)
             | Q(status=Session.Status.ACTIVE, clock_started=False)
@@ -167,7 +177,9 @@ def _reconcile_lines(router, adapter) -> dict:
     out = {"resuspended": 0, "removed": 0, "restored": 0}
     clients = list(
         Client.objects.filter(
-            router=router, status__in=(Client.Status.SUSPENDED, Client.Status.CANCELLED)
+            router=router,
+            operator_id=router.operator_id,  # never act on another ISP's client
+            status__in=(Client.Status.SUSPENDED, Client.Status.CANCELLED),
         ).select_related("plan", "operator", "router")
     )
     if not clients:

@@ -162,6 +162,12 @@ class Client(OperatorOwnedModel):
     pppoe_username = models.CharField(max_length=60, unique=True, null=True, blank=True)
     pppoe_password = models.CharField(max_length=60, blank=True)
     static_ip = models.GenericIPAddressField(null=True, blank=True)
+    # The device a static line is BOUND to (its MAC as the router sees it: the CPE's, or the
+    # customer's router's WAN port). Once set, and the router has declared static subnets,
+    # the IP only works from this device and is pinned to it in the router's ARP table, so
+    # copying a live customer's IP gets an impostor nothing. Learned automatically at
+    # install; re-bound from the console when the customer's equipment is replaced.
+    static_mac = models.CharField(max_length=17, blank=True, default="")
 
     delivery_method = models.CharField(
         max_length=15, choices=Delivery.choices, default=Delivery.FIBRE
