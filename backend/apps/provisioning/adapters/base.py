@@ -155,6 +155,18 @@ class ProvisioningAdapter(ABC):
         browsing is sent to `redirect_url`. Router-wide and idempotent; default no-op."""
         return ProvisionResult(ok=True, message="noop")
 
+    def ensure_static_allowlist(
+        self, *, subnets: list[str], allowed_ips: list[str]
+    ) -> ProvisionResult:
+        """Drop everything forwarded from the router's declared static `subnets` unless the
+        source is one of `allowed_ips` (provisioned static clients). Empty `subnets` switches
+        the allow-list off. Idempotent; default no-op."""
+        return ProvisionResult(ok=True, message="noop")
+
+    def ensure_portal_reachable(self, hosts: list[str]) -> ProvisionResult:
+        """Let an unpaid hotspot device reach the portal + API hosts over HTTP AND HTTPS."""
+        return ProvisionResult(ok=True, message="noop")
+
     # -- Hotspot profile ---------------------------------------------------
     def ensure_hotspot_profile(self, plan) -> ProvisionResult:
         """Create/update the /ip/hotspot/user/profile for a plan.

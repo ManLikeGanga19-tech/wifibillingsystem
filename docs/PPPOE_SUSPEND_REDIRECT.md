@@ -36,6 +36,33 @@ pulls cancelled secrets, and retries restores a payment could not push (overdue 
   an HTTP probe) pops the page, and the client can also open any http:// site.
 - Residual: DNS tunnelling through the router's resolver is possible in principle at 128k.
 
+## Static-IP allow-list (opt-in per router)
+
+A static line has no login, so blocking known suspended IPs cannot stop someone setting an
+UNUSED address on the static segment. Set **Static-IP subnets** on the router (Edit router) and
+the router drops everything forwarded from those subnets unless the source is a provisioned
+static client:
+
+| Where | Rule |
+|---|---|
+| address-list `wifios-static-nets` | the declared subnets |
+| address-list `wifios-static-ok` | every ACTIVE/SUSPENDED static client's IP (pending/cancelled excluded) |
+| filter forward | `src-address-list=wifios-static-nets` -> jump `wifios-static` |
+| chain `wifios-static` | `src-address-list=wifios-static-ok` -> return; everything else -> drop |
+
+Validation refuses subnets wider than /16, overlapping the hotspot/PPPoE planes, or leaving an
+existing static client outside; a client IP outside the router's subnets is refused. The lists
+are re-synced on every static client change and by the 10-min reconciler. Blank = off (rules
+removed). Residual: a squatter copying an ACTIVE client's IP collides with them (ARP conflict);
+that needs ARP binding, not done here.
+
+## Portal reachability (hotspot)
+
+An unpaid hotspot phone must load the HTTPS portal. RouterOS has two walled gardens:
+`/ip hotspot walled-garden` (plain HTTP, by host) and `/ip hotspot walled-garden ip` (everything
+else, incl. HTTPS). The portal + API hosts are put in BOTH, by the onboarding script, by
+`push_portal`, and hourly on every active router (`heal_router_enforcement`).
+
 ## The pay page
 
 Portal route **`/suspended?router=<id>`** (also accepts `&account=<no>`). It calls:

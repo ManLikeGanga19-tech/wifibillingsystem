@@ -412,6 +412,9 @@ export interface ApiRouter {
   is_active: boolean;
   /** WAN uplink capacity in Mbps — powers the oversubscription check. */
   uplink_mbps: number | null;
+  /** CIDRs (one per line) the router's static-IP clients live on. Set = only provisioned
+   *  static clients may use them; blank = allow-list off. */
+  static_subnets: string;
 }
 
 export interface RouterInterfaceRate {

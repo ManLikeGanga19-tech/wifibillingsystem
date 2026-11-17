@@ -55,6 +55,53 @@ def suspend_targets(router) -> tuple[list[str], str]:
     return hosts, f"{portal.rstrip('/')}/suspended?router={router.id}"
 
 
+def ensure_portal_reachable(router):
+    """Open the hotspot walled garden (HTTP and HTTPS) for this router's portal + API hosts,
+    so a phone that hasn't paid can load the payment page. Raises if unreachable."""
+    hosts, _ = suspend_targets(router)
+    return get_adapter(router).ensure_portal_reachable(hosts)
+
+
+def static_allowlist_targets(router) -> tuple[list[str], list[str]]:
+    """(declared static subnets, the IPs allowed to use them): every provisioned static
+    client on this router, active or suspended. Pending installs aren't on the router yet;
+    cancelled ones must not be let back through."""
+    from apps.pppoe.models import Client
+
+    subnets = [str(n) for n in router.static_networks]
+    if not subnets:
+        return [], []
+    ips = sorted(
+        set(
+            Client.objects.filter(
+                router=router,
+                connection_type=Client.Connection.STATIC,
+                status__in=Client.ACTIVE_STATUSES,
+            )
+            .exclude(static_ip__isnull=True)
+            .values_list("static_ip", flat=True)
+        )
+    )
+    return subnets, ips
+
+
+def ensure_static_allowlist(router):
+    """Push this router's static allow-list (or switch it off if no subnets are declared)."""
+    subnets, ips = static_allowlist_targets(router)
+    return get_adapter(router).ensure_static_allowlist(subnets=subnets, allowed_ips=ips)
+
+
+def sync_static_allowlist(router) -> None:
+    """Best-effort push after a static client changes. The 10-minute reconciler retries if
+    the router can't be reached now, so a client edit never fails over it."""
+    if router is None or not router.static_networks:
+        return
+    try:
+        ensure_static_allowlist(router)
+    except Exception:
+        logger.warning("static allow-list sync failed on router %s; will retry", router.pk)
+
+
 def ensure_suspend_enforcement(router):
     """Build/repair this router's walled garden. Raises ProvisioningError if unreachable."""
     hosts, redirect = suspend_targets(router)
@@ -185,4 +232,7 @@ def reconcile_router(router) -> dict:
     adapter = get_adapter(router)
     report = {"hotspot_removed": _reconcile_hotspot(router, adapter)}
     report.update(_reconcile_lines(router, adapter))
+    if router.static_networks:
+        # Idempotent: on a healthy router this only reads the two lists and the rules.
+        ensure_static_allowlist(router)
     return report

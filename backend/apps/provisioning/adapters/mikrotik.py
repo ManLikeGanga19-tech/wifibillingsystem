@@ -64,6 +64,22 @@ SUSPEND_PROXY_PORT = "8099"
 #: The bandwidth a suspended PPPoE line keeps — enough to load the pay page, not to live on.
 SUSPENDED_RATE = "128k/128k"
 
+# --- The static-IP allow-list -----------------------------------------------------------
+# A static line has no login: the router serves any packet from its subnet. Blocking known
+# suspended IPs (the deny-list above) cannot stop someone configuring an UNUSED address on
+# the segment and browsing free and unshaped. So when an ISP declares a router's static
+# subnets, everything from those subnets is dropped unless the source is a provisioned
+# client's IP.
+STATIC_TAG = "wifi.os: static"
+STATIC_NETS_LIST = "wifios-static-nets"
+STATIC_OK_LIST = "wifios-static-ok"
+STATIC_CHAIN = "wifios-static"
+#: Every enforcement rule we own, whatever its group. Our rules sit above all of these.
+ENFORCE_TAGS = (SUSPEND_TAG, STATIC_TAG)
+
+#: Comment on the walled-garden entries that let an unpaid phone reach the portal.
+PORTAL_WG_COMMENT = "wifi.os portal"
+
 
 def _to_int(value):
     try:
@@ -480,9 +496,11 @@ class MikroTikRestAdapter(ProvisioningAdapter):
             logger.warning("Could not flush open connections for %s on %s", ip, self.router)
 
     # -- The suspended walled garden ----------------------------------------------------
-    def _ensure_tagged_rules(self, c, path: str, rules: list[dict]) -> int:
-        """Make `rules` (each keyed by a unique SUSPEND_TAG comment) exist at the TOP of
-        `path`, above every rule we don't own. Idempotent: an existing rule is re-asserted in
+    def _ensure_tagged_rules(
+        self, c, path: str, rules: list[dict], tag: str = SUSPEND_TAG
+    ) -> int:
+        """Make `rules` (each keyed by a unique comment starting with `tag`) exist at the TOP
+        of `path`, above every rule we don't own. Idempotent: an existing rule is re-asserted in
         place (an ISP hand-edit is undone), a missing one is inserted, and one that has been
         dragged below the ISP's own rules is moved back up — a drop rule sitting under an
         "accept established" rule enforces nothing. Returns how many rules were added."""
@@ -492,16 +510,16 @@ class MikroTikRestAdapter(ProvisioningAdapter):
         ours = {
             r.get("comment"): r[".id"]
             for r in rows
-            if (r.get("comment") or "").startswith(SUSPEND_TAG)
+            if (r.get("comment") or "").startswith(tag)
         }
-        # The first rule that is not ours and not dynamic (the hotspot's dynamic rules can't
-        # be used as a placement anchor). Everything of ours must sit above it.
+        # The first rule that is not ANY of our enforcement groups and not dynamic (the
+        # hotspot's dynamic rules can't be a placement anchor). Everything of ours sits above.
         anchor_idx, anchor = next(
             (
                 (i, r[".id"])
                 for i, r in enumerate(rows)
                 if r.get("dynamic") != "true"
-                and not (r.get("comment") or "").startswith(SUSPEND_TAG)
+                and not (r.get("comment") or "").startswith(ENFORCE_TAGS)
             ),
             (None, None),
         )
@@ -674,6 +692,97 @@ class MikroTikRestAdapter(ProvisioningAdapter):
         return ProvisionResult(
             ok=True, message="; ".join(notes) or "walled garden enforced", raw={"notes": notes}
         )
+
+    def _sync_address_list(self, c, name: str, wanted: list[str], comment: str) -> None:
+        """Make the static (non-dynamic) entries of address-list `name` exactly `wanted`."""
+        resp = c.get("/ip/firewall/address-list", params={"list": name})
+        resp.raise_for_status()
+        have = {
+            r.get("address"): r[".id"]
+            for r in resp.json()
+            if r.get("list") == name and r.get("dynamic") != "true"
+        }
+        for addr in wanted:
+            if addr not in have:
+                c.put(
+                    "/ip/firewall/address-list",
+                    json={"list": name, "address": addr, "comment": comment},
+                ).raise_for_status()
+        for addr, rid in have.items():
+            if addr not in wanted:
+                c.delete(f"/ip/firewall/address-list/{rid}").raise_for_status()
+
+    def ensure_static_allowlist(self, *, subnets, allowed_ips) -> ProvisionResult:
+        """Only provisioned static clients may use the router's static subnets.
+
+        `subnets` empty = the ISP hasn't declared them: the allow-list is switched OFF (our
+        rules removed), never guessed. Otherwise anything forwarded FROM those subnets is
+        dropped unless its source is in `allowed_ips`. Suspended clients stay in the allowed
+        list: the suspend wall, not this one, decides what they may reach."""
+        try:
+            with self._client() as c:
+                self._sync_address_list(
+                    c, STATIC_NETS_LIST, list(subnets), f"{STATIC_TAG} subnet"
+                )
+                self._sync_address_list(
+                    c, STATIC_OK_LIST, list(allowed_ips) if subnets else [],
+                    f"{STATIC_TAG} client",
+                )
+                rules = []
+                if subnets:
+                    rules = [
+                        {
+                            "chain": "forward", "src-address-list": STATIC_NETS_LIST,
+                            "action": "jump", "jump-target": STATIC_CHAIN,
+                            "comment": f"{STATIC_TAG} check",
+                        },
+                        {
+                            "chain": STATIC_CHAIN, "src-address-list": STATIC_OK_LIST,
+                            "action": "return", "comment": f"{STATIC_TAG} known client",
+                        },
+                        {
+                            "chain": STATIC_CHAIN, "action": "drop",
+                            "comment": f"{STATIC_TAG} drop unknown",
+                        },
+                    ]
+                self._ensure_tagged_rules(c, "/ip/firewall/filter", rules, tag=STATIC_TAG)
+        except httpx.HTTPError as exc:
+            raise ProvisioningError(
+                f"ensure_static_allowlist failed on {self.router}: {exc}"
+            ) from exc
+        return ProvisionResult(
+            ok=True,
+            message=f"static allow-list: {len(allowed_ips)} client(s)" if subnets else "off",
+        )
+
+    def ensure_portal_reachable(self, hosts) -> ProvisionResult:
+        """Let a phone that hasn't paid yet reach the portal and its API.
+
+        Two walled-garden tables, because RouterOS has two: /ip/hotspot/walled-garden matches
+        plain-HTTP requests by host, while /ip/hotspot/walled-garden/ip is what lets the
+        HTTPS portal through. With only the first, every unpaid customer on a production
+        (HTTPS) portal gets a page that never loads."""
+        try:
+            with self._client() as c:
+                for host in hosts:
+                    for path in ("/ip/hotspot/walled-garden", "/ip/hotspot/walled-garden/ip"):
+                        resp = c.get(path, params={"dst-host": host})
+                        resp.raise_for_status()
+                        if not resp.json():
+                            action = "allow" if path.endswith("garden") else "accept"
+                            c.put(
+                                path,
+                                json={
+                                    "dst-host": host,
+                                    "action": action,
+                                    "comment": PORTAL_WG_COMMENT,
+                                },
+                            ).raise_for_status()
+        except httpx.HTTPError as exc:
+            raise ProvisioningError(
+                f"ensure_portal_reachable failed on {self.router}: {exc}"
+            ) from exc
+        return ProvisionResult(ok=True, message=f"portal reachable: {', '.join(hosts)}")
 
     def remove_static_queue(self, client) -> ProvisionResult:
         try:
@@ -969,7 +1078,9 @@ class MikroTikRestAdapter(ProvisioningAdapter):
         exactly the people this grace period exists to protect. The next full re-onboard
         cleans it up.
         """
-        host = portal_url.replace("https://", "").replace("http://", "").split("/")[0]
+        host = (
+            portal_url.replace("https://", "").replace("http://", "").split("/")[0].split(":")[0]
+        )
         redirect = (
             f"{portal_url.rstrip('/')}/?mac=$(mac-esc)&ip=$(ip)"
             f"&login=$(link-login-only-esc)&orig=$(link-orig-esc)&router={self.router.id}"
@@ -978,17 +1089,10 @@ class MikroTikRestAdapter(ProvisioningAdapter):
             '<html><head><meta http-equiv="refresh" content="0; url='
             f'{redirect}"></head><body>Loading payment page...</body></html>'
         )
+        # 1. Gate open for the new host, over HTTP AND HTTPS (idempotent).
+        self.ensure_portal_reachable([host])
         try:
             with self._client() as client:
-                # 1. Gate open for the new host (idempotent — skip if already allowed).
-                existing = client.get("/ip/hotspot/walled-garden", params={"dst-host": host})
-                existing.raise_for_status()
-                if not existing.json():
-                    client.put(
-                        "/ip/hotspot/walled-garden",
-                        json={"dst-host": host, "action": "allow", "comment": "wifi.os portal"},
-                    ).raise_for_status()
-
                 # 2. Rewrite the login page.
                 files = client.get("/file", params={"name": "hotspot/login.html"})
                 files.raise_for_status()

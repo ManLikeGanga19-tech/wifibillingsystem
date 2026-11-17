@@ -159,6 +159,16 @@ def _remove_service(client: Client) -> None:
         adapter.remove_pppoe_user(client)
 
 
+def _sync_static(client: Client, *routers) -> None:
+    """A static client changed: refresh the static allow-list on its router(s)."""
+    if not client.is_static:
+        return
+    from apps.provisioning.enforcement import sync_static_allowlist
+
+    for router in routers or (client.router,):
+        sync_static_allowlist(router)
+
+
 def provision_client(client: Client) -> None:
     """Push the service to the router (queue for static, profile+secret for PPPoE). Called
     after install."""
@@ -199,6 +209,7 @@ def provision_client(client: Client) -> None:
             extra_fields=("installed_at",),
         )
     audit("pppoe_client_provisioned", operator=client.operator, target=client)
+    _sync_static(client)
     # Welcome + login details on FIRST activation only. Best-effort — a failed SMS must
     # never fail a provisioning the ISP just did.
     if first_activation:
@@ -266,6 +277,7 @@ def cancel_client(client: Client, *, reason: str = "churned", actor=None) -> Non
     audit("pppoe_client_cancelled", operator=client.operator, actor=actor,
           target=client, reason=reason)
     _emit(client.operator, "subscriber.cancelled", _client_payload(client))
+    _sync_static(client)
 
 
 def force_cancel_client(client: Client, *, reason: str = "operator offboarded", actor=None) -> None:
@@ -291,6 +303,7 @@ def force_cancel_client(client: Client, *, reason: str = "operator offboarded", 
     )
     audit("pppoe_client_cancelled", operator=client.operator, actor=actor,
           target=client, reason=reason)
+    _sync_static(client)
 
 
 #: Fields an edit may change that the ROUTER also needs to know about. Everything else
@@ -373,6 +386,8 @@ def update_client(client: Client, *, changes: dict, actor=None) -> Client:
     audit("pppoe_client_updated", operator=client.operator, actor=actor, target=client,
           fields=sorted(changes), plan_changed=plan_changed, router_changed=router_changed)
     _emit(client.operator, "subscriber.updated", _client_payload(client))
+    # A new IP, or a move between routers, changes who may use which static subnet.
+    _sync_static(client, *({client.router, old_router} if router_changed else {client.router}))
     return client
 
 
@@ -400,13 +415,21 @@ def delete_client(client: Client, *, actor=None) -> None:
     """Remove the client's secret (and kick any live session) from the router, THEN delete
     the record — so no orphaned /ppp/secret is left behind. If the router can't be reached
     the removal raises and the record is kept, so a secret is never orphaned silently."""
-    get_adapter(client.router).remove_pppoe_user(client)
+    # A static client has no secret: its service is a queue, and its IP must stay walled
+    # (the CPE still holds it). remove_pppoe_user would have left both behind.
+    _remove_service(client)
+    router = client.router
     audit(
         "pppoe_client_deleted", operator=client.operator, actor=actor, target=client,
         account_number=client.account_number, pppoe_username=client.pppoe_username,
     )
     _emit(client.operator, "subscriber.deleted", _client_payload(client))
+    is_static = client.is_static
     client.delete()
+    if is_static:
+        from apps.provisioning.enforcement import sync_static_allowlist
+
+        sync_static_allowlist(router)
 
 
 # ---- invoicing (anniversary) ----------------------------------------------

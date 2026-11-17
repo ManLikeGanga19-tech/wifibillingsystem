@@ -208,6 +208,18 @@ class DummyAdapter(ProvisioningAdapter):
         DummyAdapter.calls.append(("suspend_enforcement", tuple(pay_hosts), redirect_url))
         return ProvisionResult(ok=True, message="walled garden enforced")
 
+    def ensure_static_allowlist(self, *, subnets, allowed_ips) -> ProvisionResult:
+        if DummyAdapter.enforcement_fails:
+            from .base import ProvisioningError
+
+            raise ProvisioningError("dummy router unreachable")
+        DummyAdapter.calls.append(("static_allowlist", tuple(subnets), tuple(sorted(allowed_ips))))
+        return ProvisionResult(ok=True)
+
+    def ensure_portal_reachable(self, hosts) -> ProvisionResult:
+        DummyAdapter.calls.append(("portal_reachable", tuple(hosts)))
+        return ProvisionResult(ok=True)
+
     # -- Captive portal ---------------------------------------------------
     #: Tests set this to make a router refuse the new address, so the "one router did not
     #: get the memo" path is exercised rather than assumed.

@@ -419,26 +419,30 @@ def heal_router_enforcement():
     from apps.pppoe.models import Client
 
     from .adapters import get_adapter
-    from .enforcement import ensure_suspend_enforcement
+    from .enforcement import ensure_portal_reachable, ensure_suspend_enforcement
     from .models import Router
 
     lines = Client.objects.exclude(status=Client.Status.PENDING_INSTALL)
-    router_ids = set(lines.values_list("router_id", flat=True))
+    line_router_ids = set(lines.values_list("router_id", flat=True))
     pppoe_router_ids = set(
         lines.filter(status__in=Client.ACTIVE_STATUSES)
         .exclude(connection_type=Client.Connection.STATIC)
         .values_list("router_id", flat=True)
     )
     healed = 0
-    for router in Router.objects.filter(id__in=router_ids, is_active=True):
+    # EVERY active router, not just those with lines: the hotspot's walled garden (what lets
+    # an unpaid phone load the HTTPS payment page) matters on every router that sells WiFi.
+    for router in Router.objects.filter(is_active=True):
         if not router.is_reachable:
             continue
         try:
+            ensure_portal_reachable(router)
             if router.id in pppoe_router_ids:
                 get_adapter(router).ensure_pppoe_mss_clamp()
-            result = ensure_suspend_enforcement(router)
-            if result.raw.get("notes"):
-                logger.warning("walled garden on %s: %s", router.name, result.message)
+            if router.id in line_router_ids:
+                result = ensure_suspend_enforcement(router)
+                if result.raw.get("notes"):
+                    logger.warning("walled garden on %s: %s", router.name, result.message)
             healed += 1
         except Exception:
             logger.warning("enforcement heal: %s unreachable", router.name)
@@ -466,7 +470,7 @@ def reconcile_router_enforcement():
         Client.objects.filter(
             status__in=(Client.Status.SUSPENDED, Client.Status.CANCELLED)
         ).values_list("router_id", flat=True)
-    )
+    ) | set(Router.objects.exclude(static_subnets="").values_list("id", flat=True))
     fixed = 0
     for router in Router.objects.filter(id__in=router_ids, is_active=True):
         if not router.is_reachable:

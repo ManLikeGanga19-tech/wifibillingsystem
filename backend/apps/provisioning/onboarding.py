@@ -74,6 +74,29 @@ def _mgmt_lockdown() -> list[str]:
     ]
 
 
+def _portal_walled_garden(router: Router) -> list[str]:
+    """Let a phone that hasn't paid reach the portal and the API, over HTTP and HTTPS.
+
+    RouterOS keeps two walled gardens: `/ip hotspot walled-garden` (plain-HTTP requests, by
+    host) and `/ip hotspot walled-garden ip` (everything else, incl. HTTPS). The production
+    portal is HTTPS, so without the second an unpaid customer's payment page never loads.
+    Mirrors MikroTikRestAdapter.ensure_portal_reachable (re-asserted hourly)."""
+    from .enforcement import suspend_targets
+
+    hosts, _ = suspend_targets(router)
+    lines = ["# Unpaid devices may reach the payment portal + API (HTTP and HTTPS)"]
+    for host in hosts:
+        lines += [
+            f':if ([/ip hotspot walled-garden find dst-host="{host}"]="") do={{ '
+            f'/ip hotspot walled-garden add dst-host="{host}" action=allow '
+            f'comment="wifi.os portal" }}',
+            f':if ([/ip hotspot walled-garden ip find dst-host="{host}"]="") do={{ '
+            f'/ip hotspot walled-garden ip add dst-host="{host}" action=accept '
+            f'comment="wifi.os portal" }}',
+        ]
+    return lines
+
+
 def _tagged_add(menu: str, comment: str, body: str, *, top: bool) -> str:
     """Find-or-add a rule by its comment. `top` puts it above the router's existing rules (so
     an ISP's "accept established" can't shadow it) without failing on an empty list."""
@@ -231,12 +254,7 @@ def generate_setup_script(router: Router) -> str:
         "name=wifios-hotspot interface=vlan-hotspot address-pool=hs-pool profile=wifios-hs "
         "disabled=no } else={ /ip hotspot set [find name=wifios-hotspot] interface=vlan-hotspot }",
         "/ip hotspot user profile set [find name=default] rate-limit=2M/5M",
-        f':if ([/ip hotspot walled-garden find comment="wifi.os portal"]="") do={{ '
-        f'/ip hotspot walled-garden add dst-host="{_host_only(portal)}" action=allow '
-        f'comment="wifi.os portal" }}',
-        f':if ([/ip hotspot walled-garden find comment="wifi.os api"]="") do={{ '
-        f'/ip hotspot walled-garden add dst-host="{_host_only(platform)}" action=allow '
-        f'comment="wifi.os api" }}',
+        *_portal_walled_garden(router),
         "",
         "# --- 7. PPPoE on VLAN 30 (profiles carry the pool so clients get an IP) ---",
         ':if ([/ppp profile find name=pppoe-default]="") do={ /ppp profile add '
