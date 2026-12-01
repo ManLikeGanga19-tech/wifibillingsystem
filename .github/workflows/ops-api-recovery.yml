@@ -48,6 +48,17 @@ jobs:
           done
           REMOTE
 
+      - name: Sync the fixed compose file only (with backup)
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          set -euo pipefail
+          port="$(cat ~/.ssh/wifios_port)"
+          ssh -i ~/.ssh/deploy_key -p "$port" -o StrictHostKeyChecking=accept-new "deploy@${VPS_HOST}" \
+            'cp ~/wifios/deploy/docker-compose.prod.yml ~/wifios/deploy/docker-compose.prod.yml.bak-$(date +%s)'
+          rsync -az -e "ssh -i ~/.ssh/deploy_key -p $port -o StrictHostKeyChecking=accept-new" \
+            deploy/docker-compose.prod.yml "deploy@${VPS_HOST}:~/wifios/deploy/docker-compose.prod.yml"
+
       - name: Bring the stack back up
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
