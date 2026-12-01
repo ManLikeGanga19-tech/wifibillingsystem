@@ -30,6 +30,7 @@ COPY . .
 # The app writes nothing into its own tree (static files are collected to a volume), so
 # it does not need to own /app — which is also what lets the container run read_only.
 RUN useradd --system --create-home --uid 10001 wifios \
+    && mkdir -p /app/staticfiles \
     && chown -R wifios:wifios /app /opt/models
 USER wifios
 
