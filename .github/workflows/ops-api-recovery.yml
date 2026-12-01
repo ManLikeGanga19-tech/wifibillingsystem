@@ -1,21 +1,14 @@
-# One-off ops job: diagnose why the api is unhealthy and bring the stack back up.
-# Runs only on pushes to the ops/api-recovery branch. Does NOT rebuild or redeploy code.
+# One-off ops job (read-only): why are cookie-authenticated writes failing CSRF?
 name: Ops — API recovery
 
 on:
   push:
     branches: [ops/api-recovery]
 
-concurrency:
-  group: deploy-production
-  cancel-in-progress: false
-
 jobs:
-  recover:
+  csrf-diag:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
       - name: Load the deploy key
         env:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
@@ -29,7 +22,7 @@ jobs:
           echo "${VPS_SSH_PORT:-22}" > ~/.ssh/wifios_port
           ssh-keyscan -p "${VPS_SSH_PORT:-22}" -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
 
-      - name: Diagnose (before)
+      - name: CSRF diagnostics (read-only)
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
         run: |
@@ -38,44 +31,10 @@ jobs:
             "deploy@${VPS_HOST}" 'bash -s' <<'REMOTE'
           cd ~/wifios/deploy
           C="docker compose -f docker-compose.prod.yml --env-file .env --profile staging"
-          echo "===== uptime / disk / memory"; uptime; df -h; free -m
-          echo "===== docker system df"; docker system df || true
-          echo "===== compose ps"; $C ps -a
-          echo "===== api health (inside container)"
-          $C exec -T api python -c "import urllib.request;print(urllib.request.urlopen('http://localhost:8000/api/v1/health/',timeout=5).read())" 2>&1 | tail -5 || true
-          for s in api db redis worker caddy; do
-            echo "===== logs: $s"; $C logs --no-color --tail=120 "$s" 2>&1 | tail -120
-          done
+          echo "===== CSRF / cookie settings from .env (non-secret keys only)"
+          grep -E '^(CSRF_TRUSTED_ORIGINS|COOKIE_DOMAIN|ALLOWED_HOSTS|TENANT_BASE_DOMAIN)=' .env || echo "(none set)"
+          echo "===== effective settings in the running api"
+          $C exec -T api python manage.py shell -c "from django.conf import settings as s; print('CSRF_TRUSTED_ORIGINS', s.CSRF_TRUSTED_ORIGINS); print('CSRF_COOKIE_DOMAIN', s.CSRF_COOKIE_DOMAIN); print('SESSION_COOKIE_DOMAIN', s.SESSION_COOKIE_DOMAIN)"
+          echo "===== CSRF failures in api logs (last 2h)"
+          $C logs --no-color --since 2h api 2>&1 | grep -iE "csrf|Forbidden|restore" | tail -40
           REMOTE
-
-      - name: Sync the fixed compose file only (with backup)
-        env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-        run: |
-          set -euo pipefail
-          port="$(cat ~/.ssh/wifios_port)"
-          ssh -i ~/.ssh/deploy_key -p "$port" -o StrictHostKeyChecking=accept-new "deploy@${VPS_HOST}" \
-            'cp ~/wifios/deploy/docker-compose.prod.yml ~/wifios/deploy/docker-compose.prod.yml.bak-$(date +%s)'
-          rsync -az -e "ssh -i ~/.ssh/deploy_key -p $port -o StrictHostKeyChecking=accept-new" \
-            deploy/docker-compose.prod.yml "deploy@${VPS_HOST}:~/wifios/deploy/docker-compose.prod.yml"
-
-      - name: Bring the stack back up
-        env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-        run: |
-          set -euo pipefail
-          port="$(cat ~/.ssh/wifios_port)"
-          ssh -i ~/.ssh/deploy_key -p "$port" -o StrictHostKeyChecking=accept-new \
-            "deploy@${VPS_HOST}" 'bash -s' <<'REMOTE'
-          set -e
-          cd ~/wifios/deploy
-          C="docker compose -f docker-compose.prod.yml --env-file .env --profile staging"
-          $C up -d --wait --wait-timeout 300 || { echo "::error::stack did not become healthy"; $C ps -a; $C logs --no-color --tail=80 api; exit 1; }
-          $C restart caddy
-          sleep 10
-          $C ps --format '{{.Name}} {{.State}} {{.Status}}'
-          REMOTE
-
-      - name: Public smoke test (after)
-        if: always()
-        run: bash deploy/smoke-public.sh
