@@ -299,6 +299,12 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.billing.tasks.charge_ai_pro_fees",
         "schedule": crontab(minute=50, hour=0, day_of_month=1),
     },
+    # Each ISP's running costs (bandwidth contract, rent, salaries) post into Expenses on the 1st.
+    # Daily rather than monthly: idempotent, so a missed run (deploy, outage) catches up next day.
+    "post-recurring-costs": {
+        "task": "apps.ops.tasks.post_recurring_costs",
+        "schedule": crontab(minute=10, hour=0),
+    },
     "issue-pppoe-invoices": {
         "task": "apps.pppoe.tasks.issue_due_invoices",
         "schedule": crontab(minute=0, hour=6),
