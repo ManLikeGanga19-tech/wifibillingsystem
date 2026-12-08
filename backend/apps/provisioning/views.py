@@ -164,8 +164,9 @@ class RouterViewSet(TenantModelViewSet):
         except ProvisioningError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
-        sold_mbps, active_clients = self._sold_download_mbps(router)
+        sold_mbps, burst_mbps, active_clients = self._sold_download_mbps(router)
         ratio = (sold_mbps / router.uplink_mbps) if router.uplink_mbps else None
+        burst_ratio = (burst_mbps / router.uplink_mbps) if router.uplink_mbps else None
         return Response(
             {
                 "reachable": diag.reachable,
@@ -175,6 +176,8 @@ class RouterViewSet(TenantModelViewSet):
                 "mss_clamp_present": diag.mss_clamp_present,
                 "simple_queue_count": diag.simple_queue_count,
                 "dynamic_queue_count": diag.dynamic_queue_count,
+                "fair_share_enabled": router.fair_share_enabled,
+                "fair_share_queue_present": diag.fair_share_queue_present,
                 "pppoe_active_count": diag.pppoe_active_count,
                 "top_interfaces": [vars(i) for i in diag.top_interfaces],
                 "notes": diag.notes,
@@ -182,6 +185,12 @@ class RouterViewSet(TenantModelViewSet):
                 "sold_download_mbps": round(sold_mbps, 1),
                 "uplink_mbps": router.uplink_mbps,
                 "oversubscription_ratio": round(ratio, 1) if ratio is not None else None,
+                # What the line faces when every customer bursts at once — a base-speed ratio
+                # of 0.8x can still be 1.2x at burst (seen on production, 2026-12-08).
+                "sold_burst_download_mbps": round(burst_mbps, 1),
+                "burst_oversubscription_ratio": (
+                    round(burst_ratio, 2) if burst_ratio is not None else None
+                ),
             }
         )
 
@@ -244,16 +253,20 @@ class RouterViewSet(TenantModelViewSet):
             }
         )
 
-    def _sold_download_mbps(self, router) -> tuple[float, int]:
+    def _sold_download_mbps(self, router) -> tuple[float, float, int]:
         """Aggregate download Mbps sold to the ACTIVE clients on this router — the numerator of
-        the oversubscription ratio."""
+        the oversubscription ratio — at base speed and at burst (a plan without burst counts
+        its base speed)."""
         from apps.pppoe.models import Client
 
-        active = Client.objects.filter(
-            router=router, status=Client.Status.ACTIVE
-        ).select_related("plan")
-        total_kbps = sum((c.plan.download_kbps or 0) for c in active)
-        return total_kbps / 1000, active.count()
+        active = list(
+            Client.objects.filter(router=router, status=Client.Status.ACTIVE).select_related("plan")
+        )
+        base = sum((c.plan.download_kbps or 0) for c in active)
+        burst = sum(
+            max(c.plan.burst_download_kbps or 0, c.plan.download_kbps or 0) for c in active
+        )
+        return base / 1000, burst / 1000, len(active)
 
 
 @extend_schema(request=OBJECT_REQUEST, responses=OBJECT_RESPONSE,

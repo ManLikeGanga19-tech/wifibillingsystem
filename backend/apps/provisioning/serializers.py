@@ -9,9 +9,43 @@ class RouterSerializer(serializers.ModelSerializer):
     def validate_static_subnets(self, value):
         return _validate_static_subnets(value, self.instance)
 
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        enabled = attrs.get(
+            "fair_share_enabled", getattr(self.instance, "fair_share_enabled", False)
+        )
+        uplink = attrs.get("uplink_mbps", getattr(self.instance, "uplink_mbps", None))
+        if enabled and not uplink:
+            raise serializers.ValidationError({
+                "fair_share_enabled": "Set the WAN uplink (Mbps) first — the fair-share cap "
+                "is worked out from your line speed."
+            })
+        return attrs
+
+    def create(self, validated_data):
+        router = super().create(validated_data)
+        if router.fair_share_active:
+            self._push_fair_share(router)
+        return router
+
+    @staticmethod
+    def _push_fair_share(router):
+        """Adapter calls run in Celery, never in the request — queued once the row commits."""
+        from django.db import transaction
+
+        from .tasks import apply_fair_share
+
+        transaction.on_commit(lambda: apply_fair_share.delay(router.pk))
+
     def update(self, instance, validated_data):
         before = instance.static_subnets
+        fair_before = (instance.fair_share_active, instance.fair_share_limit_kbps)
         router = super().update(instance, validated_data)
+        if (router.fair_share_active, router.fair_share_limit_kbps) != fair_before and (
+            router.fair_share_active or fair_before[0]
+        ):
+            # Switched on/off, or the line speed changed while on (the cap follows it).
+            self._push_fair_share(router)
         if router.static_subnets != before:
             # Turn the allow-list on, change it, or switch it OFF right away. Best-effort:
             # the reconciler retries an unreachable router within minutes.
@@ -42,6 +76,8 @@ class RouterSerializer(serializers.ModelSerializer):
             "verify_tls",
             "provisioning_backend",
             "uplink_mbps",
+            "fair_share_enabled",
+            "fair_share_limit_kbps",
             "static_subnets",
             "status",
             "last_seen_at",
@@ -58,6 +94,7 @@ class RouterSerializer(serializers.ModelSerializer):
             "is_active",
         ]
         read_only_fields = [
+            "fair_share_limit_kbps",
             "status",
             "last_seen_at",
             "last_sync_at",
