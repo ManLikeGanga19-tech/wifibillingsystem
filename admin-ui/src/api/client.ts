@@ -430,6 +430,8 @@ export interface RouterDiagnostics {
   uptime: string;
   mss_clamp_present: boolean | null;
   simple_queue_count: number | null;
+  /** Per-user queues RouterOS creates while a customer is connected (absent on older APIs). */
+  dynamic_queue_count?: number | null;
   pppoe_active_count: number | null;
   top_interfaces: RouterInterfaceRate[];
   notes: string[];

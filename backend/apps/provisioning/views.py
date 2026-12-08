@@ -174,6 +174,7 @@ class RouterViewSet(TenantModelViewSet):
                 "uptime": diag.uptime,
                 "mss_clamp_present": diag.mss_clamp_present,
                 "simple_queue_count": diag.simple_queue_count,
+                "dynamic_queue_count": diag.dynamic_queue_count,
                 "pppoe_active_count": diag.pppoe_active_count,
                 "top_interfaces": [vars(i) for i in diag.top_interfaces],
                 "notes": diag.notes,

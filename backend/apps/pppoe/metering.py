@@ -91,6 +91,7 @@ def mark_offline(client, now=None) -> None:
         Client.objects.filter(pk=client.pk).update(
             is_online=False, usage_synced_at=now or timezone.now()
         )
+        client.is_online = False
 
 
 def check_fup(client, usage, config: PppoeSettings) -> int:
@@ -196,9 +197,13 @@ def poll_presence_router(router, now=None) -> int:
         logger.warning("pppoe presence: %s unreachable", router.name)
         return 0
 
+    # SUSPENDED clients are watched too: their secret stays on the router (moved to the
+    # walled-garden profile), so they can still dial in at 128k to pay — that IS online.
+    # Watching only ACTIVE froze is_online=True forever on anyone suspended mid-session
+    # (seen on production: a client shown online for 2+ months after suspension).
     online = 0
     for client in Client.objects.filter(
-        router=router, status=Client.Status.ACTIVE
+        router=router, status__in=Client.ACTIVE_STATUSES
     ).iterator():
         live = actives.get(client.pppoe_username)
         if live is None:
@@ -214,14 +219,26 @@ def poll_presence_router(router, now=None) -> int:
     return online
 
 
+def clear_stale_presence() -> int:
+    """A client with no secret on any router (cancelled, disabled, not yet installed) cannot
+    be dialed in, whatever the flag says. One UPDATE puts every such stale flag right, so a
+    client who left the presence sweep while online never stays 'online' forever."""
+    return (
+        Client.objects.filter(is_online=True)
+        .exclude(status__in=Client.ACTIVE_STATUSES)
+        .update(is_online=False, wan_ip=None, session_uptime="")
+    )
+
+
 def poll_presence_all() -> int:
-    """Beat body (frequent): refresh online/offline for every router with active clients.
+    """Beat body (frequent): refresh online/offline for every router with live clients.
     The cheap counterpart to poll_all — no usage accounting — so a customer who just dialed
     in shows online within one short cycle instead of waiting for the 5-minute usage poll."""
     from apps.provisioning.models import Router
 
+    clear_stale_presence()
     router_ids = (
-        Client.objects.filter(status=Client.Status.ACTIVE)
+        Client.objects.filter(status__in=Client.ACTIVE_STATUSES)
         .values_list("router_id", flat=True)
         .distinct()
     )
