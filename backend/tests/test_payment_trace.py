@@ -279,6 +279,20 @@ def test_a_payment_to_an_unknown_account_points_at_the_unmatched_queue():
     assert result["tenant"] is None
 
 
+def test_a_matched_payment_with_no_account_behind_it_is_never_called_fine():
+    """The status says matched, the data says nobody: the trace believes the data. Seen in
+    dev data; a trace that reads 'every step completed' here would hide lost money."""
+    payment = C2BPayment.objects.create(
+        trans_id="RKTGHOST01", bill_ref="GHOST", amount=Decimal("2000"),
+        status=C2BPayment.Status.MATCHED, operator=OperatorFactory(),
+    )
+
+    result = trace("c2b", payment.pk)
+
+    assert result["verdict"]["state"] == "stuck"
+    assert result["verdict"]["step"] == "matched"
+
+
 # --- top-ups ---------------------------------------------------------------------------
 
 

@@ -65,6 +65,16 @@ def _age(when, now) -> timedelta:
     return now - when if when else timedelta(0)
 
 
+def _span(delta: timedelta) -> str:
+    """A wait in words a person reads at a glance: '4 min', '3 h', '12 days'."""
+    minutes = int(delta.total_seconds() // 60)
+    if minutes < 60:
+        return f"{max(minutes, 1)} min"
+    if minutes < 48 * 60:
+        return f"{minutes // 60} h"
+    return f"{minutes // (24 * 60)} days"
+
+
 def _audit_events(pairs, *, since=None, until=None) -> list[dict]:
     """AuditLog rows for (target_type, target_id) pairs, oldest first."""
     from django.db.models import Q
@@ -161,8 +171,9 @@ def _hotspot(tx, now) -> dict:
         stale = _age(tx.created_at, now) > STALE_AFTER
         steps.append(Step(
             "answered", "M-Pesa answered", WARN if stale else WAIT,
-            (f"No answer after {int(_age(tx.created_at, now).total_seconds() // 60)} min; "
-             f"the reconciler has asked M-Pesa {tx.reconcile_attempts} time(s)")
+            (f"No answer after {_span(_age(tx.created_at, now))}; "
+             + (f"the reconciler has asked M-Pesa {tx.reconcile_attempts} time(s)"
+                if tx.reconcile_attempts else "the reconciler never checked it"))
             if stale else "Waiting for the customer's PIN",
             facts=code,
         ))
@@ -357,11 +368,20 @@ def _c2b(p, now) -> dict:
             f"Belongs to {client.account_number if client else '?'}, but the ISP is not "
             "cleared to transact yet: held, and released the moment they go live",
         ))
+    elif client is None:
+        # Marked matched with no account behind it: the status claims what the data does
+        # not show. Never read that as fine — the money was applied to nobody.
+        steps.append(Step(
+            "matched", "Matched to an account", FAIL,
+            "Marked matched, but no customer account is linked to it, so the money was "
+            "never applied. The payment paths never do this, so the record itself is "
+            "damaged; it is not in the Unmatched queue and needs correcting by hand",
+        ))
     else:
         steps.append(Step(
             "matched", "Matched to an account", OK,
-            f"{client.account_number} · {client.full_name}" if client else "Matched",
-            facts={"client_id": client.pk if client else None},
+            f"{client.account_number} · {client.full_name}",
+            facts={"client_id": client.pk},
         ))
 
     # Credited
@@ -518,7 +538,8 @@ def _topup(t, now) -> dict:
     elif t.status == S.PENDING:
         stale = _age(t.created_at, now) > STALE_AFTER
         steps.append(Step("answered", "M-Pesa answered", WARN if stale else WAIT,
-                          f"No answer yet; checked {t.reconcile_attempts} time(s)" if stale
+                          f"No answer after {_span(_age(t.created_at, now))}; checked "
+                          f"{t.reconcile_attempts} time(s)" if stale
                           else "Waiting for the PIN"))
     else:
         steps.append(Step("answered", "M-Pesa answered", FAIL,
