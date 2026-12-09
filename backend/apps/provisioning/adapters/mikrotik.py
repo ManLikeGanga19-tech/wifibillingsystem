@@ -8,6 +8,7 @@ by expire_sessions plus the enforcement reconciler (provisioning.enforcement), w
 any of our hotspot users whose session is no longer paid for.
 """
 
+import ipaddress
 import logging
 
 import httpx
@@ -81,6 +82,33 @@ ENFORCE_TAGS = (SUSPEND_TAG, STATIC_TAG)
 PORTAL_WG_COMMENT = "wifi.os portal"
 
 
+FAIR_SHARE_COMMENT = "wifi.os: fair-share uplink"
+
+
+def _pool_networks(ranges: str) -> list:
+    """A RouterOS pool's ranges ('10.6.0.10-10.6.0.254,10.7.0.0/24') as covering networks."""
+    nets = []
+    for part in (ranges or "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            if "-" in part:
+                lo, hi = (ipaddress.ip_address(x.strip()) for x in part.split("-", 1))
+                nets.extend(ipaddress.summarize_address_range(lo, hi))
+            else:
+                nets.append(ipaddress.ip_network(part, strict=False))
+        except ValueError:
+            continue
+    return nets
+
+
+def _parent_unset_or_ours(value) -> bool:
+    """May WIFI.OS (re)point this profile/queue's parent? Only if the ISP has not chosen
+    their own parent — we never take over a queue tree someone built by hand."""
+    return (value or "none") in ("none", "", "wifios-uplink")
+
+
 def _to_int(value):
     try:
         return int(value)
@@ -128,6 +156,7 @@ class MikroTikRestAdapter(ProvisioningAdapter):
         }
         try:
             with self._client() as client:
+                self._attach_parent(client, payload, "parent-queue")
                 existing = self._find_id(
                     client, "/ip/hotspot/user/profile", name=plan.mikrotik_profile
                 )
@@ -353,6 +382,7 @@ class MikroTikRestAdapter(ProvisioningAdapter):
                 # Carry the same pool + gateway the ISP's PPPoE server hands out, or an
                 # authenticated client on this plan would get no IP.
                 payload.update(self._pppoe_addressing(c))
+                self._attach_parent(c, payload, "parent-queue")
                 existing = self._find_id(c, "/ppp/profile", name=plan.mikrotik_profile)
                 if existing:
                     c.patch(f"/ppp/profile/{existing}", json=payload).raise_for_status()
@@ -413,6 +443,87 @@ class MikroTikRestAdapter(ProvisioningAdapter):
         except httpx.HTTPError as exc:
             raise ProvisioningError(f"remove_pppoe_user failed on {self.router}: {exc}") from exc
 
+    # -- Fair-share uplink ---------------------------------------------------
+    def _attach_parent(self, c: httpx.Client, payload: dict, key: str) -> None:
+        """Point a profile/queue being written at the fair-share parent when it is on. The
+        parent is ensured FIRST: RouterOS rejects a parent that does not exist, and a missing
+        parent must never block provisioning a customer. Off: leave the key out entirely, so
+        an ISP's own parent setting is never cleared by an ordinary plan push."""
+        if not self.router.fair_share_active:
+            return
+        self._ensure_parent_queue(c)
+        payload[key] = self.router.FAIR_SHARE_QUEUE
+
+    def _customer_targets(self, c: httpx.Client) -> str:
+        """Every customer address range behind this router: its IP pools (PPPoE + hotspot)
+        plus the declared static subnets — all of them share the one WAN line."""
+        nets = []
+        for pool in c.get("/ip/pool").json():
+            nets.extend(_pool_networks(pool.get("ranges", "")))
+        nets.extend(self.router.static_networks)
+        v4 = [n for n in nets if n.version == 4]
+        return ",".join(str(n) for n in ipaddress.collapse_addresses(v4))
+
+    def _ensure_parent_queue(self, c: httpx.Client) -> None:
+        name = self.router.FAIR_SHARE_QUEUE
+        kbps = self.router.fair_share_limit_kbps
+        targets = self._customer_targets(c)
+        if not targets:
+            raise ProvisioningError(
+                f"fair share on {self.router}: no IP pools or static subnets to queue"
+            )
+        payload = {
+            "name": name,
+            "target": targets,
+            "max-limit": f"{kbps}k/{kbps}k",
+            "comment": f"{FAIR_SHARE_COMMENT} ({self.router.uplink_mbps} Mbps line)",
+        }
+        existing = self._find_id(c, "/queue/simple", name=name)
+        if existing:
+            c.patch(f"/queue/simple/{existing}", json=payload).raise_for_status()
+        else:
+            c.put("/queue/simple", json=payload).raise_for_status()
+
+    def ensure_fair_share(self) -> ProvisionResult:
+        """Reconcile the router with router.fair_share_active (idempotent; hourly heal re-runs
+        it). ON: ensure the parent, then hang every rate-limited PPPoE/hotspot profile and every
+        WIFI.OS static queue under it. OFF: detach our children, then remove the parent.
+        Customers already online keep their old queue until they reconnect."""
+        name = self.router.FAIR_SHARE_QUEUE
+        on = self.router.fair_share_active
+        attached = 0
+        try:
+            with self._client() as c:
+                if on:
+                    self._ensure_parent_queue(c)
+                want = name if on else "none"
+                for path in ("/ppp/profile", "/ip/hotspot/user/profile"):
+                    for p in c.get(path).json():
+                        current = p.get("parent-queue") or "none"
+                        if not p.get("rate-limit") or not _parent_unset_or_ours(current):
+                            continue
+                        if current != want:
+                            c.patch(f"{path}/{p['.id']}", json={"parent-queue": want}
+                                    ).raise_for_status()
+                        attached += 1
+                for q in c.get("/queue/simple").json():
+                    qname = q.get("name", "")
+                    if (str(q.get("dynamic", "false")) == "true" or qname == name
+                            or not qname.startswith("wifios-")):
+                        continue
+                    current = q.get("parent") or "none"
+                    if _parent_unset_or_ours(current) and current != want:
+                        c.patch(f"/queue/simple/{q['.id']}", json={"parent": want}
+                                ).raise_for_status()
+                if not on:
+                    existing = self._find_id(c, "/queue/simple", name=name)
+                    if existing:
+                        c.delete(f"/queue/simple/{existing}").raise_for_status()
+            state = "on" if on else "off"
+            return ProvisionResult(ok=True, message=f"fair share {state} ({attached} profiles)")
+        except httpx.HTTPError as exc:
+            raise ProvisioningError(f"ensure_fair_share failed on {self.router}: {exc}") from exc
+
     # -- Static IP -----------------------------------------------------------
     def _static_queue_name(self, client) -> str:
         return f"wifios-{client.account_number}"
@@ -429,6 +540,7 @@ class MikroTikRestAdapter(ProvisioningAdapter):
         }
         try:
             with self._client() as c:
+                self._attach_parent(c, payload, "parent")
                 existing = self._find_id(c, "/queue/simple", name=name)
                 if existing:
                     c.patch(f"/queue/simple/{existing}", json=payload).raise_for_status()
@@ -1084,9 +1196,13 @@ class MikroTikRestAdapter(ProvisioningAdapter):
                 # leftover. Counting those flagged every healthy PPPoE router as
                 # "double-limited" (seen on the production RB951, 2026-11-17).
                 try:
-                    q = c.get("/queue/simple", params={".proplist": ".id,dynamic"})
+                    q = c.get("/queue/simple", params={".proplist": ".id,name,dynamic"})
                     q.raise_for_status()
                     rows = q.json()
+                    diag.fair_share_queue_present = any(
+                        r.get("name") == self.router.FAIR_SHARE_QUEUE for r in rows
+                    )
+                    rows = [r for r in rows if r.get("name") != self.router.FAIR_SHARE_QUEUE]
                     dynamic = sum(1 for row in rows if str(row.get("dynamic", "false")) == "true")
                     diag.dynamic_queue_count = dynamic
                     diag.simple_queue_count = len(rows) - dynamic

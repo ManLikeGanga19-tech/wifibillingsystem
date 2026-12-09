@@ -330,7 +330,9 @@ function DiagnoseModal({ router, onClose }: { router: ApiRouter; onClose: () => 
     if (diag.mss_clamp_present === false)
       hits.push('The TCP-MSS clamp is missing — PPPoE clients hit a PMTU black hole (HTTPS and big pages crawl / half-load). It self-heals nightly, or re-provision a client to restore it now.');
     if (diag.oversubscription_ratio !== null && diag.oversubscription_ratio >= 10)
-      hits.push(`Oversubscription ~${diag.oversubscription_ratio}× — at peak the WAN saturates and every client slows. Raise the uplink or add a fair-queue (PCQ) parent queue.`);
+      hits.push(`Oversubscription ~${diag.oversubscription_ratio}× — at peak the WAN saturates and every client slows. Raise the uplink or turn on Fair-share uplink (Edit router).`);
+    if (diag.burst_oversubscription_ratio != null && diag.burst_oversubscription_ratio > 1 && !diag.fair_share_enabled)
+      hits.push(`Bursting customers can ask for ${diag.sold_burst_download_mbps} Mbps on a ${diag.uplink_mbps} Mbps line — your provider's gear becomes the bottleneck and everyone lags. Turn on Fair-share uplink (Edit router).`);
   }
   if (trend?.peak_cpu_24h != null && trend.peak_cpu_24h >= 90)
     hits.push(`CPU peaked at ${trend.peak_cpu_24h}% in the last 24h — a peak-hour saturation spike even if it looks calm right now.`);
@@ -401,6 +403,16 @@ function DiagnoseModal({ router, onClose }: { router: ApiRouter; onClose: () => 
               ) : (
                 <div className="text-right text-[11px] text-[#141414]/50">Set the WAN uplink (Edit router) for the ratio.</div>
               )}
+              {diag.burst_oversubscription_ratio != null && (diag.sold_burst_download_mbps ?? 0) > diag.sold_download_mbps && (
+                <div className={`text-right ${diag.burst_oversubscription_ratio > 1 ? 'text-[#B45309] font-bold' : 'text-[#141414]/60'}`}>
+                  {diag.sold_burst_download_mbps} Mbps at burst · {diag.burst_oversubscription_ratio}×
+                </div>
+              )}
+              {diag.fair_share_enabled && (
+                <div className={`text-right text-[11px] ${diag.fair_share_queue_present === false ? 'text-[#B22222] font-bold' : 'text-[#0F766E]'}`}>
+                  Fair-share uplink on · {diag.fair_share_queue_present === false ? 'parent queue missing — re-applies within the hour' : 'parent queue in place'}
+                </div>
+              )}
             </div>
 
             {/* Throughput */}
@@ -465,6 +477,7 @@ function EditRouterModal({
     verify_tls: router.verify_tls,
     is_active: router.is_active,
     uplink_mbps: router.uplink_mbps != null ? String(router.uplink_mbps) : '',
+    fair_share_enabled: router.fair_share_enabled ?? false,
     static_subnets: router.static_subnets ?? '',
     gps_lat: router.gps_lat ? Number(router.gps_lat) : (null as number | null),
     gps_lng: router.gps_lng ? Number(router.gps_lng) : (null as number | null),
@@ -484,6 +497,7 @@ function EditRouterModal({
       verify_tls: form.verify_tls,
       is_active: form.is_active,
       uplink_mbps: form.uplink_mbps.trim() ? Number(form.uplink_mbps) : null,
+      fair_share_enabled: form.fair_share_enabled,
       static_subnets: form.static_subnets,
       gps_lat: form.gps_lat != null ? String(form.gps_lat) : null,
       gps_lng: form.gps_lng != null ? String(form.gps_lng) : null,
@@ -526,6 +540,27 @@ function EditRouterModal({
           <Field label="WAN uplink (Mbps)" className="sm:col-span-2">
             <input type="number" min="1" value={form.uplink_mbps} onChange={(e) => setForm({ ...form, uplink_mbps: e.target.value })} className={inputCls} placeholder="e.g. 100 — powers the oversubscription check" />
           </Field>
+          <div className="sm:col-span-2 border border-[#141414]/15 px-3 py-2">
+            <label className="flex items-center gap-2 text-xs font-bold">
+              <input
+                type="checkbox"
+                checked={form.fair_share_enabled}
+                disabled={!form.uplink_mbps.trim()}
+                onChange={(e) => setForm({ ...form, fair_share_enabled: e.target.checked })}
+              />
+              Fair-share uplink
+              {form.uplink_mbps.trim() && (
+                <span className="font-mono font-normal text-[#141414]/55">
+                  · cap {Math.round(Number(form.uplink_mbps) * 0.93 * 10) / 10} Mbps
+                </span>
+              )}
+            </label>
+            <p className="mt-1 text-[11px] text-[#141414]/55">
+              {form.uplink_mbps.trim()
+                ? 'Puts every customer under one queue just below your line speed, so when the line fills the router shares it fairly and pages stay snappy — instead of everyone lagging behind your provider. Plan speeds still apply. Customers already online pick it up when they next reconnect.'
+                : 'Set the WAN uplink above first — the cap is worked out from your line speed.'}
+            </p>
+          </div>
           <Field label="Static-IP subnets" className="sm:col-span-2">
             <textarea
               rows={2}

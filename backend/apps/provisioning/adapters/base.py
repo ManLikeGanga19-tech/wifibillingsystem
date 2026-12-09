@@ -116,6 +116,8 @@ class SpeedDiagnostics:
     # plan profile's rate-limit. One per connected customer is the plan WORKING; they vanish
     # when the customer disconnects, which is why Winbox can show none while nobody is on.
     dynamic_queue_count: int | None = None
+    # Is the fair-share parent queue present on the router? None = could not read it.
+    fair_share_queue_present: bool | None = None
     pppoe_active_count: int | None = None
     # Busiest interfaces right now — the WAN uplink shows here when it is saturated.
     top_interfaces: list["InterfaceRate"] = field(default_factory=list)
@@ -242,6 +244,12 @@ class ProvisioningAdapter(ABC):
         """Clamp TCP MSS to the path MTU on the router so PPPoE customers (whose link MTU is
         ~1480, below Ethernet's 1500) don't get slow or hung connections to the many sites
         that break Path-MTU Discovery. Router-wide and idempotent; default no-op."""
+        return ProvisionResult(ok=True, message="noop")
+
+    def ensure_fair_share(self) -> ProvisionResult:
+        """Make the router's fair-share parent queue match router.fair_share_active: create or
+        resize the parent and attach every customer profile/static queue to it, or (switched
+        off) detach them and remove it. Idempotent; default no-op."""
         return ProvisionResult(ok=True, message="noop")
 
     # -- Diagnostics (read-only) -------------------------------------------
