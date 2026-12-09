@@ -237,7 +237,7 @@ export interface UnmatchedSuggestion {
 
 /** Money credited but held until its provider confirms it (payments.verification). */
 export interface HeldPayment {
-  kind: 'stk' | 'c2b';
+  kind: 'stk' | 'c2b' | 'b2b';
   id: number;
   isp: string;
   amount: Money;
