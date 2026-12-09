@@ -27,7 +27,7 @@ from apps.core.permissions import (
     TenantCanTransact,
     TenantIsOperational,
 )
-from apps.core.schema import OBJECT_RESPONSE
+from apps.core.schema import OBJECT_REQUEST, OBJECT_RESPONSE
 from apps.core.tenancy import acting_tenant
 from apps.core.viewsets import TenantReadOnlyViewSet
 
@@ -48,7 +48,6 @@ from .services import (
     request_payout,
     wallet_balance,
 )
-
 
 logger = logging.getLogger(__name__)
 
@@ -243,7 +242,7 @@ class PlatformPayoutViewSet(viewsets.ReadOnlyModelViewSet):
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return super().handle_exception(exc)
 
-    @extend_schema(request=OBJECT_RESPONSE, responses=PlatformPayoutSerializer,
+    @extend_schema(request=OBJECT_REQUEST, responses=PlatformPayoutSerializer,
                    summary="Send a payout through M-Pesa now")
     @action(detail=True, methods=["post"])
     def send(self, request, pk=None):
@@ -258,7 +257,7 @@ class PlatformPayoutViewSet(viewsets.ReadOnlyModelViewSet):
             return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
         return Response(PlatformPayoutSerializer(payout).data)
 
-    @extend_schema(request=OBJECT_RESPONSE, responses=PlatformPayoutSerializer,
+    @extend_schema(request=OBJECT_REQUEST, responses=PlatformPayoutSerializer,
                    summary="A send that never left: back to the queue")
     @action(detail=True, methods=["post"])
     def return_to_queue(self, request, pk=None):
@@ -312,7 +311,7 @@ class PayoutAutomationView(APIView):
     def get(self, request):
         return Response(self._body())
 
-    @extend_schema(request=OBJECT_RESPONSE, responses=OBJECT_RESPONSE,
+    @extend_schema(request=OBJECT_REQUEST, responses=OBJECT_RESPONSE,
                    summary="Change automatic payout settings")
     def patch(self, request):
         from apps.core.services import audit

@@ -234,6 +234,9 @@ class PayoutAutomation(models.Model):
     )
     updated_at = models.DateTimeField(auto_now=True)
 
+    def __str__(self) -> str:
+        return f"Automatic payouts {'ON' if self.auto_send else 'OFF'}"
+
     @classmethod
     def current(cls) -> "PayoutAutomation":
         obj, _ = cls.objects.get_or_create(pk=1)

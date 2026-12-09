@@ -276,7 +276,9 @@ def apply_payout_result(payload: dict) -> str:
             if Payout.objects.filter(mpesa_reference=ref).exclude(pk=payout.pk).exists():
                 raise PayoutReferenceError(f"{ref} is already recorded on another payout.")
         except Exception as exc:
-            payout.dispatch_error = f"Result could not be applied ({exc}); check the statement."[:255]
+            payout.dispatch_error = (
+                f"Result could not be applied ({exc}); check the statement."
+            )[:255]
             payout.save(update_fields=["dispatch_error", "updated_at"])
             logger.error("payout %s: bad result %s", payout.pk, exc)
             return "mismatch"

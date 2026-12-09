@@ -244,6 +244,9 @@ SPECTACULAR_SETTINGS = {
         # Fibre plant health (FibrePoint + FibreSpan share it). Named so its "status" field
         # doesn't collide with the other "status" enums into an opaque "Status2f8Enum".
         "PlantStatus": "apps.fibre.models.PlantStatus",
+        # Payout + PlatformPayout share both choice sets.
+        "PayoutStatus": "apps.core.enums.PAYOUT_STATUS_CHOICES",
+        "PayoutMethod": "apps.core.enums.PAYOUT_METHOD_CHOICES",
     },
 }
 
