@@ -13,6 +13,7 @@ schema's enum names derived from the real choices rather than duplicated by hand
 Imported lazily during schema generation, so importing models here is safe.
 """
 
+from apps.billing.models import Payout
 from apps.notifications.models import GATEWAY_MODE_CHOICES as _GATEWAY_MODE_CHOICES
 from apps.payments.models import Transaction
 
@@ -28,3 +29,10 @@ TRANSACTION_STATUS_CHOICES = Transaction.Status.choices
 #: in the schema. Without this, spectacular sees the same choices under two names
 #: (SmsModeEnum, EmailModeEnum) and warns.
 GATEWAY_MODE_CHOICES = _GATEWAY_MODE_CHOICES
+
+#: requested / sending / paid / rejected — the ISP's Payout and the owner's PlatformPayout
+#: share it, so without one name spectacular invents an opaque "StatusCd4Enum".
+PAYOUT_STATUS_CHOICES = Payout.Status.choices
+
+#: mpesa / paybill / bank — same reason (Payout + PlatformPayout).
+PAYOUT_METHOD_CHOICES = Payout.Method.choices

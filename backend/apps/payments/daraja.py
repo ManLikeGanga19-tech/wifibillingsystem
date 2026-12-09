@@ -19,6 +19,13 @@ class DarajaError(Exception):
     pass
 
 
+class DarajaRejected(DarajaError):
+    """Safaricom ANSWERED and refused the request (a 4xx, or a non-zero ResponseCode). The
+    request was not accepted, so nothing was sent. Contrast a timeout or a 5xx, where we
+    cannot know: for a payout that difference is the difference between "safe to retry"
+    and "might pay twice"."""
+
+
 #: Paybill and Till are DIFFERENT Daraja transaction types. Sending a till payment as
 #: CustomerPayBillOnline does not fail loudly — Safaricom rejects it in a way that looks
 #: like a customer cancellation, so the ISP would blame their subscribers.
@@ -84,7 +91,8 @@ class DarajaClient:
             timeout=30,
         )
         if resp.status_code != 200:
-            raise DarajaError(f"Token request failed: {resp.status_code} {resp.text[:200]}")
+            # No token, no request: whatever we were about to send was NOT sent.
+            raise DarajaRejected(f"Token request failed: {resp.status_code} {resp.text[:200]}")
         data = resp.json()
         token = data["access_token"]
         # Daraja tokens last 3600s; cache slightly shorter
@@ -106,7 +114,8 @@ class DarajaClient:
         except ValueError as exc:
             raise DarajaError(f"Non-JSON response ({resp.status_code}): {resp.text[:200]}") from exc
         if resp.status_code != 200:
-            raise DarajaError(
+            exc_cls = DarajaRejected if 400 <= resp.status_code < 500 else DarajaError
+            raise exc_cls(
                 f"{path} failed ({resp.status_code}): "
                 f"{data.get('errorMessage') or data.get('ResponseDescription') or resp.text[:200]}"
             )
@@ -182,6 +191,76 @@ class DarajaClient:
                 "Occasion": "verify",
             },
         )
+
+    # -- money OUT ---------------------------------------------------------------
+    @staticmethod
+    def _initiator() -> tuple[str, str]:
+        initiator = getattr(settings, "DARAJA_INITIATOR_NAME", "")
+        credential = getattr(settings, "DARAJA_SECURITY_CREDENTIAL", "")
+        if not (initiator and credential):
+            raise DarajaError(
+                "Payouts are not configured (DARAJA_INITIATOR_NAME / "
+                "DARAJA_SECURITY_CREDENTIAL)."
+            )
+        return initiator, credential
+
+    @staticmethod
+    def payout_shortcode() -> str:
+        """The shortcode money is SENT from. Safaricom issues B2C on its own (bulk
+        disbursement) shortcode, usually not the collection paybill."""
+        return getattr(settings, "DARAJA_B2C_SHORTCODE", "") or settings.DARAJA_SHORTCODE
+
+    def _accepted(self, data: dict) -> dict:
+        if str(data.get("ResponseCode", "")) != "0":
+            raise DarajaRejected(
+                f"Payout refused: {data.get('ResponseDescription') or data}"[:250]
+            )
+        return data
+
+    def b2c_payment(self, *, originator_id: str, phone: str, amount: int,
+                    result_url: str, timeout_url: str, remarks: str) -> dict:
+        """Send money to a phone (B2C BusinessPayment). Asynchronous: the outcome arrives
+        on `result_url`, matched on `originator_id`."""
+        initiator, credential = self._initiator()
+        return self._accepted(self._post(
+            "/mpesa/b2c/v3/paymentrequest",
+            {
+                "OriginatorConversationID": originator_id,
+                "InitiatorName": initiator,
+                "SecurityCredential": credential,
+                "CommandID": "BusinessPayment",
+                "Amount": int(amount),
+                "PartyA": self.payout_shortcode(),
+                "PartyB": phone,
+                "Remarks": remarks[:100],
+                "QueueTimeOutURL": timeout_url,
+                "ResultURL": result_url,
+                "Occassion": "payout",  # sic: Daraja's spelling
+            },
+        ))
+
+    def b2b_paybill(self, *, originator_id: str, paybill: str, account: str, amount: int,
+                    result_url: str, timeout_url: str, remarks: str) -> dict:
+        """Send money to a paybill (B2B BusinessPayBill), crediting `account` there."""
+        initiator, credential = self._initiator()
+        return self._accepted(self._post(
+            "/mpesa/b2b/v1/paymentrequest",
+            {
+                "OriginatorConversationID": originator_id,
+                "Initiator": initiator,
+                "SecurityCredential": credential,
+                "CommandID": "BusinessPayBill",
+                "SenderIdentifierType": "4",
+                "RecieverIdentifierType": "4",  # sic
+                "Amount": int(amount),
+                "PartyA": self.payout_shortcode(),
+                "PartyB": paybill,
+                "AccountReference": (account or paybill)[:13],
+                "Remarks": remarks[:100],
+                "QueueTimeOutURL": timeout_url,
+                "ResultURL": result_url,
+            },
+        ))
 
     def stk_query(self, checkout_request_id: str) -> dict:
         timestamp = datetime.now().strftime("%Y%m%d%H%M%S")

@@ -44,6 +44,36 @@ class PayoutSerializer(serializers.ModelSerializer):
         ]
 
 
+class PlatformPayoutSerializer(PayoutSerializer):
+    """The owner's queue: the ISP's view plus how the M-Pesa send is going, and, for a payout
+    still waiting, whether Send would work (and if not, the first reason why)."""
+
+    automatic = serializers.SerializerMethodField()
+    send_blocked = serializers.SerializerMethodField()
+
+    class Meta(PayoutSerializer.Meta):
+        fields = [
+            *PayoutSerializer.Meta.fields,
+            "dispatched_at",
+            "dispatch_attempts",
+            "dispatch_error",
+            "automatic",
+            "send_blocked",
+        ]
+
+    def get_automatic(self, obj) -> bool:
+        return obj.dispatched_at is not None and obj.dispatched_by_id is None
+
+    def get_send_blocked(self, obj) -> str:
+        """'' = the owner may press Send now."""
+        from .payout_dispatch import send_blockers
+
+        if obj.status != obj.Status.REQUESTED:
+            return ""
+        reasons = send_blockers(obj)
+        return reasons[0] if reasons else ""
+
+
 class WithdrawSerializer(serializers.Serializer):
     """A withdrawal is only an AMOUNT. The destination is the verified settlement
     account — never submitted here, so it can't be redirected without the change-code."""

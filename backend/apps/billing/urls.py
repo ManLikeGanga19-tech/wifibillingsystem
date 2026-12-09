@@ -15,7 +15,15 @@ from .topup_views import (
     TopUpStatusView,
     TopUpView,
 )
-from .views import LedgerViewSet, MyPayoutsViewSet, PlatformPayoutViewSet, WalletSummaryView
+from .views import (
+    LedgerViewSet,
+    MyPayoutsViewSet,
+    PayoutAutomationView,
+    PayoutResultView,
+    PayoutTimeoutView,
+    PlatformPayoutViewSet,
+    WalletSummaryView,
+)
 
 router = SimpleRouter()
 router.register("ledger", LedgerViewSet, basename="ledger")
@@ -24,6 +32,11 @@ router.register("platform/payouts", PlatformPayoutViewSet, basename="platform-pa
 
 urlpatterns = [
     path("wallet/", WalletSummaryView.as_view(), name="wallet-summary"),
+    # Daraja's answers to our B2C/B2B payouts (before the router's "payouts/<pk>/").
+    path("payouts/result/<str:token>/", PayoutResultView.as_view(), name="payout-result"),
+    path("payouts/timeout/<str:token>/", PayoutTimeoutView.as_view(), name="payout-timeout"),
+    path("platform/payout-automation/", PayoutAutomationView.as_view(),
+         name="payout-automation"),
     # The ISP's account WITH US: what they owe, and topping it up by STK.
     path("account/", PlatformAccountView.as_view(), name="platform-account"),
     path("account/alerts/", LowBalanceAlertView.as_view(), name="platform-account-alerts"),

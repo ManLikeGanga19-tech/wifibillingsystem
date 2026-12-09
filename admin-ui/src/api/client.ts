@@ -733,7 +733,7 @@ export interface ApiPayout {
   bank_account_number: string;
   bank_account_name: string;
   destination: string;
-  status: 'requested' | 'paid' | 'rejected';
+  status: 'requested' | 'sending' | 'paid' | 'rejected';
   mpesa_reference: string;
   note: string;
   created_at: string;

@@ -463,11 +463,34 @@ export interface Payout {
   id: number;
   operator_name: string;
   amount: Money;
+  /** What reaches the ISP: amount minus the transfer cost. This is what M-Pesa sends. */
+  net_amount: Money;
   method: string;
   destination: string;
+  /** requested | sending | paid | rejected */
   status: string;
   mpesa_reference: string;
   created_at: string;
+  dispatched_at: string | null;
+  dispatch_attempts: number;
+  /** Why the last send failed or is unclear. Read it before acting. */
+  dispatch_error: string;
+  /** Sent by the automatic payouts, not by the owner pressing Send. */
+  automatic: boolean;
+  /** '' = Send through M-Pesa is possible; otherwise the first reason it is not. */
+  send_blocked: string;
+}
+
+export interface PayoutAutomation {
+  auto_send: boolean;
+  max_auto_amount: Money;
+  daily_auto_limit: Money;
+  sent_automatically_today: Money;
+  /** The server has the Daraja initiator credentials; without them nothing can be sent. */
+  configured: boolean;
+  /** Payouts handed to Safaricom and still waiting for an answer. */
+  sending: number;
+  updated_at: string | null;
 }
 
 // ---- endpoints ---------------------------------------------------------------
@@ -606,6 +629,15 @@ export const api = {
     /** Rejecting returns the held funds to the ISP's wallet. */
     reject: (id: number, note: string) =>
       post<Payout>(`/billing/platform/payouts/${id}/reject/`, { note }),
+    /** Send through M-Pesa (B2C/B2B) now. Needs the owner's authenticator code. */
+    send: (id: number, mfa_code: string) =>
+      post<Payout>(`/billing/platform/payouts/${id}/send/`, { mfa_code }),
+    /** A send Safaricom never answered, checked against the statement: it did not leave. */
+    returnToQueue: (id: number, note: string) =>
+      post<Payout>(`/billing/platform/payouts/${id}/return_to_queue/`, { note }),
+    automation: () => get<PayoutAutomation>('/billing/platform/payout-automation/'),
+    updateAutomation: (body: Partial<PayoutAutomation> & { mfa_code: string }) =>
+      patch<PayoutAutomation>('/billing/platform/payout-automation/', body),
   },
 
   /** The cross-tenant AI key — the shared key every free/Pro tenant rides, rate-limited so a
