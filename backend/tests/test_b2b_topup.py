@@ -166,6 +166,42 @@ def test_a_refused_push_leaves_no_orphan_row(daraja):
     assert not TopUp.objects.filter(operator=operator).exists()
 
 
+@pytest.mark.parametrize(
+    "error",
+    [DarajaError("/v1/ussdpush/get-msisdn failed (504): TARGET_READ_TIMEOUT"),
+     "timeout"],
+)
+def test_no_answer_is_not_a_refusal_so_a_late_callback_still_credits(daraja, error):
+    """Seen in the sandbox: Safaricom's gateway took the request and answered 504. The prompt
+    may still have gone out, so the row must survive for its callback."""
+    import httpx
+
+    operator = OperatorFactory(slug=f"b2b-504-{len(str(error))}")
+    drain(operator)
+    daraja.fail = None
+
+    def unclear(**kwargs):
+        raise httpx.ReadTimeout("read timed out") if error == "timeout" else error
+
+    daraja.b2b_express_checkout = unclear
+    row = topup_mod.initiate_b2b(operator=operator, till="123456", amount=800)
+
+    row.refresh_from_db()
+    assert row.status == TopUp.Status.PENDING and row.result_desc
+    topup_mod.handle_b2b_callback(paid(ref=row.request_ref_id))
+    row.refresh_from_db()
+    assert row.status == TopUp.Status.SUCCESS
+    assert pa.balance(operator) == Decimal("800.00")
+
+
+def test_a_clear_4xx_refusal_still_leaves_no_row(daraja):
+    operator = OperatorFactory(slug="b2b-400")
+    daraja.fail = "/v1/ussdpush/get-msisdn failed (400): Invalid primaryShortCode"
+    with pytest.raises(topup_mod.TopUpError):
+        topup_mod.initiate_b2b(operator=operator, till="123456", amount=500)
+    assert not TopUp.objects.filter(operator=operator).exists()
+
+
 @pytest.mark.parametrize("till", ["", "12", "12345678", "abc"])
 def test_a_bad_till_is_refused_before_anything_is_sent(daraja, till):
     operator = OperatorFactory(slug=f"b2b-bad-{len(till)}")
