@@ -161,5 +161,11 @@ def reconcile(topup: TopUp) -> None:
     if code == "0":
         # Daraja's query does not return the receipt; the money is in, the reference is not.
         _finish(topup, ok=True, desc=data.get("ResultDesc", "Reconciled"), raw=data)
-    elif code and code != "1032":  # 1032 = still awaiting the user's PIN
+    elif code:
+        # Any other result code is final: 1032 = cancelled by the user, 1037 = no response
+        # from the phone, 2001 = wrong PIN, 1 = insufficient balance. A request still waiting
+        # for the PIN does not come back with a code at all: Daraja answers HTTP 500
+        # ("The transaction is being processed"), which raises DarajaError above and stays
+        # pending. Treating 1032 as pending left a cancelled top-up spinning until it gave
+        # up as a "timeout", when the ISP had in fact pressed Cancel.
         _finish(topup, ok=False, desc=data.get("ResultDesc", "Failed"), raw=data)
