@@ -38,6 +38,7 @@ TICKETS_ASSIGN = "tickets.assign"
 PAYMENTS_VIEW_AMOUNTS = "payments.view_amounts"
 PAYMENTS_STATUS = "payments.status"
 FINANCE_VIEW = "finance.view"
+PROFIT_VIEW = "profit.view"             # the ISP's own profit & loss (revenue vs every cost)
 MONEY_MANAGE = "money.manage"           # NON-DELEGABLE — withdrawals, Owner only
 MESSAGING_SEND = "messaging.send"
 MESSAGING_CONFIG = "messaging.config"
@@ -57,7 +58,7 @@ ALL_TENANT_CAPS = frozenset({
     NETWORK_WRITE, FIBRE_WRITE, ROUTER_ACCESS,
     TICKETS_VIEW, TICKETS_WORK, TICKETS_ASSIGN,
     PAYMENTS_VIEW_AMOUNTS, PAYMENTS_STATUS,
-    FINANCE_VIEW, MONEY_MANAGE,
+    FINANCE_VIEW, PROFIT_VIEW, MONEY_MANAGE,
     MESSAGING_SEND, MESSAGING_CONFIG,
     SETTINGS_WRITE, STAFF_MANAGE, RBAC_MANAGE,
     MAP_VIEW, BUSINESS_LOCATION_WRITE,
@@ -73,7 +74,7 @@ ASSIGNABLE_CAPS = ALL_TENANT_CAPS - NON_DELEGABLE
 #: What a read-only viewer (platform support) may LOOK at.
 READ_ONLY_CAPS = frozenset({
     CLIENTS_VIEW, LEADS_VIEW, TICKETS_VIEW,
-    PAYMENTS_VIEW_AMOUNTS, FINANCE_VIEW, MAP_VIEW,
+    PAYMENTS_VIEW_AMOUNTS, FINANCE_VIEW, PROFIT_VIEW, MAP_VIEW,
 })
 
 # --- recommended defaults --------------------------------------------------------
@@ -133,6 +134,7 @@ CAPABILITY_CATALOG = [
     ("Money", PAYMENTS_VIEW_AMOUNTS, "See payment amounts & ledger"),
     ("Money", PAYMENTS_STATUS, "Mark payments paid / unpaid"),
     ("Money", FINANCE_VIEW, "Invoices, reports & wallet balance"),
+    ("Money", PROFIT_VIEW, "See profit & loss (revenue vs every cost)"),
     ("Comms & admin", MESSAGING_SEND, "Send messages"),
     ("Comms & admin", MESSAGING_CONFIG, "Message templates & channels"),
     ("Comms & admin", SETTINGS_WRITE, "Operator settings"),

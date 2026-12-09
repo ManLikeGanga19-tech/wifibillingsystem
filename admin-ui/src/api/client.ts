@@ -511,7 +511,62 @@ export interface ApiExpense {
   amount: string;
   router: number | null;
   router_name: string;
+  /** Set when a recurring cost posted this row (one per month). */
+  recurring: number | null;
   created_at: string;
+}
+
+/** A running cost entered once that posts itself into Expenses every month. */
+export interface ApiRecurringCost {
+  id: number;
+  category: ApiExpense['category'];
+  description: string;
+  amount: string;
+  router: number | null;
+  router_name: string;
+  /** Bandwidth contracts only: the Mbps bought. */
+  capacity_mbps: number | null;
+  start_date: string;
+  end_date: string | null;
+  is_running: boolean;
+  created_at: string;
+}
+
+export interface ProfitStatement {
+  revenue: { hotspot: number; pppoe: number; total: number };
+  costs: Record<ApiExpense['category'], number>;
+  expenses_total: number;
+  platform_fees: number;
+  depreciation: number;
+  write_offs: number;
+  total_costs: number;
+  profit: number;
+  margin_pct: number | null;
+}
+
+/** The ISP's own profit & loss (GET /ops/profit/). */
+export interface ProfitReport {
+  from: string;
+  to: string;
+  months: number;
+  site: number | null;
+  site_name?: string;
+  statement: ProfitStatement;
+  cash: {
+    money_in: number; expenses: number; platform_fees: number;
+    equipment_bought: number; money_out: number; net: number;
+  };
+  monthly: { month: string; revenue: number; costs: number; profit: number; cash_net: number }[];
+  kpis: {
+    pppoe_active: number; hotspot_buyers: number; subscribers: number;
+    arpu: number | null; cost_per_subscriber: number | null;
+    bandwidth_mbps: number; bandwidth_monthly_cost: number; cost_per_mbps: number | null;
+    sold_mbps: number; oversubscription: number | null;
+  };
+  /** Company-wide view only: the per-site breakdown. */
+  sites?: { router: number | null; name: string; revenue: number; costs: number; profit: number }[];
+  /** Single-site view only: costs that belong to no site (not charged to this site). */
+  shared_costs?: number;
 }
 
 export interface ApiEquipment {
@@ -523,6 +578,13 @@ export interface ApiEquipment {
   router: number | null;
   router_name: string;
   cost: string | null;
+  purchase_date: string | null;
+  /** Blank = the type's default life. */
+  useful_life_months: number | null;
+  life_months: number;
+  monthly_depreciation: string | null;
+  book_value: string | null;
+  written_off_on: string | null;
   notes: string;
   created_at: string;
 }
@@ -2271,6 +2333,12 @@ export const api = {
     summary: () => request<{ month_total: string }>('/ops/expenses/summary/'),
   },
   equipment: crud<ApiEquipment>('/ops/equipment'),
+  recurringCosts: crud<ApiRecurringCost>('/ops/recurring-costs'),
+  /** The ISP's own profit & loss; `router` = one site, omitted = company-wide. */
+  profit: (p: { from: string; to: string; router?: number | null }) =>
+    request<ProfitReport>(
+      `/ops/profit/?from=${p.from}&to=${p.to}${p.router ? `&router=${p.router}` : ''}`,
+    ),
 
   pppoe: {
     plans: crud<PppoePlan>('/pppoe/plans'),
