@@ -352,6 +352,17 @@ class TopUp(OperatorOwnedModel):
         FAILED = "failed", "Failed or cancelled"
         TIMEOUT = "timeout", "No response from M-Pesa"
 
+    class Channel(models.TextChoices):
+        #: M-Pesa Express: a PIN prompt on a person's phone.
+        STK = "stk", "M-Pesa (phone)"
+        #: B2B Express Checkout: a USSD prompt to the ISP's business TILL, paid from its
+        #: float. No query API exists for it, so it is verified afterwards by receipt.
+        B2B = "b2b", "M-Pesa business till"
+
+    channel = models.CharField(
+        max_length=3, choices=Channel.choices, default=Channel.STK, db_index=True
+    )
+
     #: What they paid.
     amount = models.DecimalField(max_digits=10, decimal_places=2)
     #: What we credit — may EXCEED `amount`: the volume bundles give bonus credit, which
@@ -359,7 +370,9 @@ class TopUp(OperatorOwnedModel):
     credit = models.DecimalField(max_digits=10, decimal_places=2)
     bundle = models.CharField(max_length=20, blank=True)
 
-    phone = models.CharField(max_length=12)
+    #: The phone prompted (STK). Empty for a B2B top-up: the till's nominated number is
+    #: known only to Safaricom.
+    phone = models.CharField(max_length=12, blank=True)
     # NULL until Daraja answers with one. Nullable rather than blank because Postgres
     # permits many NULLs in a unique index but only ONE empty string — two ISPs starting a
     # top-up at the same instant would otherwise collide on "".
@@ -367,6 +380,23 @@ class TopUp(OperatorOwnedModel):
         max_length=64, unique=True, null=True, blank=True, default=None
     )
     merchant_request_id = models.CharField(max_length=64, blank=True)
+
+    # --- B2B (till) channel only ---------------------------------------------------
+    #: The till that was asked to pay (the debit party).
+    till = models.CharField(max_length=12, blank=True)
+    #: OUR id for the B2B request, echoed back on the callback as requestId. Nullable for
+    #: the same reason as checkout_request_id: many NULLs, one "".
+    request_ref_id = models.CharField(
+        max_length=64, unique=True, null=True, blank=True, default=None
+    )
+    #: Set once Daraja Transaction Status confirms receipt + amount on our paybill. A B2B
+    #: top-up is credited on its callback (the ISP is waiting) and verified after.
+    verified_at = models.DateTimeField(null=True, blank=True)
+    verification_attempts = models.PositiveSmallIntegerField(default=0)
+    verification_note = models.CharField(max_length=255, blank=True)
+    status_conversation_id = models.CharField(max_length=100, blank=True, db_index=True)
+    status_requested_at = models.DateTimeField(null=True, blank=True)
+
     status = models.CharField(
         max_length=10, choices=Status.choices, default=Status.PENDING, db_index=True
     )

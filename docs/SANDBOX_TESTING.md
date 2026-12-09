@@ -38,6 +38,22 @@ Expected sequence: callback hits `/api/v1/payments/callback/<token>/` → transa
 flips `pending → success` → worker provisions a Session on the dummy router →
 status poll returns `"status": "success", "session_active": true`.
 
+## B2B Express Checkout (ISP pays from a till)
+
+Needs the **B2B Express CheckOut** product on the sandbox app. Use the sandbox B2B test
+shortcodes from the portal's test credentials as the till.
+
+```bash
+curl -X POST http://localhost:8000/api/v1/billing/topup/b2b/ -H "Authorization: ..." \
+  -H "Content-Type: application/json" -d '{"till": "600000", "amount": "100"}'
+# -> {"id": 12, "channel": "b2b", "status": "pending", ...}
+curl http://localhost:8000/api/v1/billing/topup/12/   # poll
+```
+
+Sandbox sends no real USSD prompt. Watch the callback arrive on
+`/api/v1/billing/topup/b2b/callback/<token>/` and keep its raw body (`TopUp.raw_callback`):
+the first real one confirms the payload shape the parser expects.
+
 ## What proves it's production-grade
 
 - Re-POST the same callback body: transaction stays `success`, no duplicate session.

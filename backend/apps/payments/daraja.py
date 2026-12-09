@@ -262,6 +262,43 @@ class DarajaClient:
             },
         ))
 
+    def b2b_express_checkout(
+        self,
+        *,
+        debit_till: str,
+        amount: int,
+        payment_ref: str,
+        request_ref_id: str,
+        callback_path: str,
+    ) -> dict:
+        """B2B Express Checkout: a USSD prompt to a BUSINESS till asking it to pay our
+        paybill. "STK push", but business to business.
+
+        The prompt goes to the till's Nominated Number (set on the M-Pesa Web Portal), who
+        approves with their operator ID and PIN; the money leaves the till's float. The
+        acknowledgement ({"code": "0"}) only means the prompt went out — the result arrives
+        on `callback_path`, matched on `request_ref_id`.
+
+        There is no query endpoint for a USSD push, so a lost callback can only be found
+        later with a Transaction Status query on the receipt (see billing.topup).
+        """
+        path = getattr(settings, "DARAJA_B2B_CHECKOUT_PATH", "") or "/v1/ussdpush/get-msisdn"
+        data = self._post(
+            path,
+            {
+                "primaryShortCode": str(debit_till),
+                "receiverShortCode": self.shortcode,
+                "amount": str(int(amount)),
+                "paymentRef": payment_ref[:12] or "WIFIOS",
+                "callbackUrl": f"{settings.DARAJA_CALLBACK_BASE_URL.rstrip('/')}{callback_path}",
+                "partnerName": getattr(settings, "DARAJA_B2B_PARTNER_NAME", "") or "WIFI.OS",
+                "RequestRefID": request_ref_id,
+            },
+        )
+        if str(data.get("code", data.get("ResponseCode", ""))) != "0":
+            raise DarajaError(f"B2B checkout rejected: {data}")
+        return data
+
     def stk_query(self, checkout_request_id: str) -> dict:
         timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
         return self._post(

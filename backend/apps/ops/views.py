@@ -13,18 +13,25 @@ from apps.accounts.rbac import (
     LEADS_VIEW,
     LEADS_WRITE,
     NETWORK_WRITE,
+    PROFIT_VIEW,
     TICKETS_ASSIGN,
     TICKETS_VIEW,
     TICKETS_WORK,
 )
-from apps.core.permissions import RequireTenant, TenantIsOperational
+from apps.core.permissions import RequireCapability, RequireTenant, TenantIsOperational
 from apps.core.schema import OBJECT_REQUEST, OBJECT_RESPONSE
 from apps.core.services import audit
 from apps.core.tenancy import acting_tenant
 from apps.core.viewsets import TenantModelViewSet
 
-from .models import Equipment, Expense, Lead, Ticket
-from .serializers import EquipmentSerializer, ExpenseSerializer, LeadSerializer, TicketSerializer
+from .models import Equipment, Expense, Lead, RecurringCost, Ticket
+from .serializers import (
+    EquipmentSerializer,
+    ExpenseSerializer,
+    LeadSerializer,
+    RecurringCostSerializer,
+    TicketSerializer,
+)
 
 
 class StatusFilterMixin:
@@ -169,6 +176,74 @@ class ExpenseViewSet(TenantModelViewSet):
         month_start = timezone.localdate().replace(day=1)
         agg = self.get_queryset().filter(date__gte=month_start).aggregate(total=Sum("amount"))
         return Response({"month_total": str(agg["total"] or 0)})
+
+
+class RecurringCostViewSet(TenantModelViewSet):
+    """Running costs entered once — bandwidth contract, rent, salaries, power — that post
+    themselves into Expenses every month (see recurring.py). Same books, same gate as Expenses."""
+
+    serializer_class = RecurringCostSerializer
+    queryset = RecurringCost.objects.select_related("router").order_by("category", "description")
+    read_capability = FINANCE_VIEW
+    write_capability = FINANCE_VIEW
+    search_fields = ["description"]
+    filterset_fields = ["category", "router"]
+
+    def perform_create(self, serializer):
+        from .recurring import post_cost
+
+        super().perform_create(serializer)
+        cost = serializer.instance
+        post_cost(cost)
+        audit("recurring_cost_created", operator=self.get_operator(), actor=self.request.user,
+              target=cost, amount=str(cost.amount), category=cost.category)
+
+    def perform_update(self, serializer):
+        from .recurring import sync_after_edit
+
+        old_start = serializer.instance.start_date
+        super().perform_update(serializer)
+        sync_after_edit(serializer.instance, backfill=serializer.instance.start_date < old_start)
+        audit("recurring_cost_updated", operator=self.get_operator(), actor=self.request.user,
+              target=serializer.instance, amount=str(serializer.instance.amount))
+
+    def perform_destroy(self, instance):
+        # Posted months stay in Expenses (they were real bills); only future posting stops.
+        audit("recurring_cost_deleted", operator=self.get_operator(), actor=self.request.user,
+              target=instance, amount=str(instance.amount))
+        super().perform_destroy(instance)
+
+
+class ProfitView(APIView):
+    """The ISP's own profit & loss — company-wide, or one site with ?router=<id>.
+    ?from=YYYY-MM&to=YYYY-MM (default: this month). Gated on profit.view, which an Owner can hand
+    to (or take from) any role on the Access Control page."""
+
+    permission_classes = [
+        IsAdminUser, RequireTenant, TenantIsOperational, RequireCapability(PROFIT_VIEW),
+    ]
+
+    @extend_schema(responses=OBJECT_RESPONSE, summary="Profit & loss for a range of months")
+    def get(self, request):
+        from apps.provisioning.models import Router
+
+        from .profit import parse_months, profit_and_loss
+
+        operator = acting_tenant(request)
+        site = None
+        raw = request.query_params.get("router")
+        if raw not in (None, "", "all"):
+            # Only this ISP's own routers: another ISP's id is simply "not found".
+            router = Router.objects.filter(operator=operator, pk=raw if str(raw).isdigit() else 0)
+            router = router.only("id", "name").first()
+            if router is None:
+                return Response({"detail": "No such site."}, status=status.HTTP_404_NOT_FOUND)
+            site = router.pk
+        first, last = parse_months(request.query_params)
+        data = profit_and_loss(operator, first, last, site=site)
+        if site is not None:
+            data["site_name"] = router.name
+        return Response(data)
 
 
 class EquipmentViewSet(StatusFilterMixin, TenantModelViewSet):

@@ -113,6 +113,7 @@ class DummyAdapter(ProvisioningAdapter):
             mem_used_pct=0,
             mss_clamp_present=True,
             simple_queue_count=0,
+            dynamic_queue_count=len(DummyAdapter.pppoe_active),
             pppoe_active_count=len(DummyAdapter.pppoe_active),
             top_interfaces=[InterfaceRate(name="ether1", rx_mbps=0.0, tx_mbps=0.0)],
         )

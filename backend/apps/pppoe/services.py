@@ -280,6 +280,11 @@ def suspend_client(client: Client, *, reason: str = "overdue") -> None:
     if client.status not in Client.ACTIVE_STATUSES:
         return
     _set_service_enabled(client, False)
+    # Suspending kicks the live session, so they are offline NOW. If they redial into the
+    # walled garden the presence sweep shows them online again within a minute.
+    from .metering import mark_offline
+
+    mark_offline(client)
     _record_transition(
         client,
         event=ClientLifecycleEvent.Event.SUSPENDED,

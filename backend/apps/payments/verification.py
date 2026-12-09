@@ -279,13 +279,25 @@ def manually_verify(*, kind: str, pk: int, actor, note: str) -> str:
         elif kind == "c2b":
             obj = C2BPayment.objects.select_for_update().get(pk=pk)
             entries = LedgerEntry.objects.filter(c2b_payment=obj)
+        elif kind == "b2b":
+            # An ISP's till top-up: credited to their platform account, nothing held in the
+            # wallet, so there are no wallet entries to release — only the record to sign.
+            from apps.billing.models import TopUp
+
+            obj = TopUp.objects.select_for_update().get(pk=pk, channel=TopUp.Channel.B2B)
+            if obj.status != TopUp.Status.SUCCESS:
+                raise VerificationError("Only a paid top-up can be verified.")
+            entries = LedgerEntry.objects.none()
         else:
             raise VerificationError("Unknown payment kind.")
         if obj.verified_at:
             return "already"
         obj.verified_at = now
         obj.verification_note = f"Verified by {actor}: {note}"[:255]
-        obj.save(update_fields=["verified_at", "verification_note"])
+        fields = ["verified_at", "verification_note"]
+        if kind == "b2b":
+            fields.append("updated_at")
+        obj.save(update_fields=fields)
         _mark_verified(entries, now)
     audit("payment_manually_verified", operator=obj.operator, actor=actor, target=obj,
           kind=kind, note=note)

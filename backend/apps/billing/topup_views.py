@@ -171,6 +171,64 @@ class TopUpView(APIView):
         )
 
 
+class B2BTopUpSerializer(serializers.Serializer):
+    till = serializers.CharField(max_length=12)
+    bundle = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    amount = serializers.DecimalField(
+        max_digits=10, decimal_places=2, required=False, allow_null=True
+    )
+
+    def validate(self, data):
+        if not data.get("bundle") and data.get("amount") is None:
+            raise serializers.ValidationError("Choose a bundle or enter an amount.")
+        return data
+
+
+class B2BTopUpView(APIView):
+    """Pay WIFI.OS from the ISP's business till (B2B Express Checkout).
+
+    Safaricom sends a USSD prompt to the till's Nominated Number; the money comes out of the
+    business float. Covers monthly statements too: a top-up that clears the debt settles
+    every outstanding statement (invoicing.settle_outstanding_if_clear)."""
+
+    permission_classes = [IsAdminUser, RequireTenant, TenantIsOperational, CanManageMoney]
+    # Same reasoning and limit as the phone prompt: every call fires a real prompt.
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "stk-push"
+
+    @extend_schema(
+        request=B2BTopUpSerializer,
+        responses=OBJECT_RESPONSE,
+        summary="Top up from a business till (M-Pesa B2B Express Checkout)",
+    )
+    def post(self, request):
+        s = B2BTopUpSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        try:
+            row = topup.initiate_b2b(
+                operator=acting_tenant(request),
+                till=s.validated_data["till"],
+                bundle_id=s.validated_data.get("bundle", ""),
+                amount=s.validated_data.get("amount"),
+                user=request.user,
+            )
+        except TopUpError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {
+                "id": row.id,
+                "channel": row.channel,
+                "amount": str(row.amount),
+                "credit": str(row.credit),
+                "status": row.status,
+                "detail": (
+                    f"A prompt is on its way to till {row.till}'s nominated phone. Approve "
+                    f"KSh {row.amount:,.0f} to WIFI.OS with the operator ID and PIN."
+                ),
+            }
+        )
+
+
 class TopUpStatusView(APIView):
     """Polled while the ISP is entering their PIN."""
 
@@ -185,6 +243,7 @@ class TopUpStatusView(APIView):
         return Response(
             {
                 "id": row.id,
+                "channel": row.channel,
                 "status": row.status,
                 "amount": str(row.amount),
                 "credit": str(row.credit),
@@ -263,3 +322,59 @@ class TopUpCallbackView(View):
             # Never bubble a 500 to Safaricom; the reconciler will settle it.
             logger.exception("Top-up callback crashed; reconciliation will settle it")
         return JsonResponse({"ResultCode": 0, "ResultDesc": "Accepted"})
+
+
+def _daraja_ack() -> JsonResponse:
+    return JsonResponse({"ResultCode": 0, "ResultDesc": "Accepted"})
+
+
+def _read_json(request):
+    try:
+        return json.loads(request.body.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        logger.warning("Malformed Daraja body: %r", request.body[:500])
+        return None
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class TopUpB2BCallbackView(View):
+    """B2B Express Checkout result for a till top-up. Token-protected; always 200."""
+
+    def post(self, request, token):
+        if token != settings.DARAJA_CALLBACK_TOKEN:
+            raise Http404
+        payload = _read_json(request)
+        if payload is not None:
+            try:
+                topup.handle_b2b_callback(payload)
+            except Exception:
+                logger.exception("B2B top-up callback crashed; it stays pending")
+        return _daraja_ack()
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class TopUpB2BStatusResultView(View):
+    """Daraja's Transaction Status answer for a till top-up. Can only mark one VERIFIED on an
+    exact match (or flag it); it never credits anything."""
+
+    def post(self, request, token):
+        if token != settings.DARAJA_CALLBACK_TOKEN:
+            raise Http404
+        payload = _read_json(request)
+        if payload is not None:
+            try:
+                topup.apply_b2b_status_result(payload)
+            except Exception:
+                logger.exception("B2B status result crashed; top-up stays unverified")
+        return _daraja_ack()
+
+
+@method_decorator(csrf_exempt, name="dispatch")
+class TopUpB2BStatusTimeoutView(View):
+    """Daraja could not answer in time; the sweep asks again."""
+
+    def post(self, request, token):
+        if token != settings.DARAJA_CALLBACK_TOKEN:
+            raise Http404
+        logger.warning("B2B top-up status query timed out; will retry")
+        return _daraja_ack()

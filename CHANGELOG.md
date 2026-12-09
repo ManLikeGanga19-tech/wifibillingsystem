@@ -9,6 +9,12 @@ the OpenAPI schema (`SPECTACULAR_SETTINGS["VERSION"]`). Bump all of them togethe
 
 ## [Unreleased]
 
+### Added
+- ISPs can pay WIFI.OS from their M-Pesa business till (Daraja B2B Express Checkout): a USSD
+  prompt to the till's nominated number, for SMS top-ups and for clearing what they owe (which
+  settles outstanding monthly statements). Credited on the callback, then confirmed with Daraja
+  Transaction Status by receipt and amount; unconfirmed ones appear in Platform Control > Held.
+
 ## [1.0.0] - 2026-10-04
 
 First versioned release: the platform as it runs in production at

@@ -112,6 +112,10 @@ class SpeedDiagnostics:
     # sanity check for double-limiting (a client capped by BOTH a PPPoE profile and a
     # leftover simple queue). None = could not read it.
     simple_queue_count: int | None = None
+    # DYNAMIC queues — the ones RouterOS creates per dialled-in PPPoE/hotspot user from the
+    # plan profile's rate-limit. One per connected customer is the plan WORKING; they vanish
+    # when the customer disconnects, which is why Winbox can show none while nobody is on.
+    dynamic_queue_count: int | None = None
     pppoe_active_count: int | None = None
     # Busiest interfaces right now — the WAN uplink shows here when it is saturated.
     top_interfaces: list["InterfaceRate"] = field(default_factory=list)

@@ -63,6 +63,17 @@ automatically when a later statement has it), SHORTFALL (closing balance below w
 ISPs). MISSING/MISMATCH against an ISP pause that ISP's withdrawals until the owner resolves
 the flag with a note (audited).
 
+## ISP → platform by business till (B2B Express Checkout, 2026-12)
+
+An ISP can pay us (top-up, or what they owe, which settles their statements) from their M-Pesa
+**till** instead of a personal phone: `POST /billing/topup/b2b/` sends a USSD prompt to the
+till's Nominated Number (Daraja `/v1/ussdpush/get-msisdn`, till → our paybill). It is a
+`TopUp` with `channel=b2b`, matched on our `request_ref_id`, credited once on a paid callback
+for the exact amount (cancel 4001, failures and amount mismatches credit nothing). There is no
+query API for a USSD push: unanswered prompts time out after 10 min (a late callback still
+lands), and paid ones are confirmed with Transaction Status on the receipt (beat
+`sweep-b2b-topups`); anything unconfirmed shows in Platform Control > Held.
+
 ## Provider abstraction (mirrors the provisioning adapter pattern)
 
 **CollectionProvider** (money in)

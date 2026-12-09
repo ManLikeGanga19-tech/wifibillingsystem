@@ -179,7 +179,10 @@ class TestMssClampClientSideMatch:
             return resp
 
         mc.get.side_effect = _get
-        assert adapter.get_speed_diagnostics().simple_queue_count == 1
+        diag = adapter.get_speed_diagnostics()
+        assert diag.simple_queue_count == 1
+        # ...but they ARE reported, separately: one per connected customer = limits working.
+        assert diag.dynamic_queue_count == 2
 
     def test_cleans_up_duplicates(self, mocker):
         adapter = self._adapter()

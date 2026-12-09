@@ -275,7 +275,7 @@ export interface ReconFlag {
 
 /** Money credited but held until its provider confirms it (payments.verification). */
 export interface HeldPayment {
-  kind: 'stk' | 'c2b';
+  kind: 'stk' | 'c2b' | 'b2b';
   id: number;
   isp: string;
   amount: Money;
@@ -437,6 +437,41 @@ export interface HealthCheck {
   detail: string;
 }
 
+export type JobState = 'ok' | 'failing' | 'overdue' | 'never';
+
+export interface Job {
+  task: string;
+  name: string;
+  schedule: string;
+  state: JobState;
+  last_started_at: string | null;
+  last_succeeded_at: string | null;
+  last_failed_at: string | null;
+  last_error: string;
+  last_duration_ms: number | null;
+  next_due_at: string | null;
+  runs: number;
+  failures: number;
+}
+
+export interface JobFailure {
+  id: number;
+  task: string;
+  task_id: string;
+  args: string;
+  error: string;
+  traceback: string;
+  failed_at: string;
+}
+
+export interface JobsReport {
+  scheduler: { alive: boolean; last_activity_at: string | null };
+  jobs: Job[];
+  counts: Record<JobState, number>;
+  failures: JobFailure[];
+  failures_24h: number;
+}
+
 export interface Health {
   status: HealthState;
   checked_at: string;
@@ -501,6 +536,10 @@ export const api = {
 
   kpis: () => get<Kpis>('/platform/kpis/'),
   health: () => get<Health>('/platform/health/'),
+  jobs: (task = '') =>
+    get<JobsReport>(`/platform/jobs/${task ? `?task=${encodeURIComponent(task)}` : ''}`),
+  /** Owner only. Queues one SCHEDULED job now (audited). */
+  runJob: (task: string) => post<{ queued: string }>('/platform/jobs/run/', { task }),
   timeseries: (days: number) =>
     get<{ days: number; series: SeriesPoint[] }>(`/platform/timeseries/?days=${days}`),
   pnl: () => get<Pnl>('/platform/tenant-pnl/'),

@@ -50,21 +50,7 @@ def initiate(*, operator, phone: str, bundle_id: str = "", amount=None, user=Non
     except InvalidPhoneError as exc:
         raise TopUpError(str(exc)) from exc
 
-    if bundle_id:
-        chosen = platform_account.bundle(bundle_id)
-        if chosen is None:
-            raise TopUpError("That bundle does not exist.")
-        pay, credit = chosen.price, chosen.credit
-    else:
-        try:
-            pay = Decimal(str(amount)).quantize(Decimal("0.01"))
-        except (TypeError, ArithmeticError) as exc:
-            raise TopUpError("Enter an amount.") from exc
-        if pay < platform_account.MIN_TOPUP:
-            raise TopUpError(f"The smallest top-up is KSh {platform_account.MIN_TOPUP:,.0f}.")
-        if pay > platform_account.MAX_TOPUP:
-            raise TopUpError(f"The largest top-up is KSh {platform_account.MAX_TOPUP:,.0f}.")
-        credit = pay  # no bonus on a custom amount — bonuses belong to the bundles
+    pay, credit = _price(bundle_id, amount)
 
     topup = TopUp.objects.create(
         operator=operator,
@@ -101,12 +87,34 @@ def initiate(*, operator, phone: str, bundle_id: str = "", amount=None, user=Non
     return topup
 
 
+def _price(bundle_id: str, amount) -> tuple[Decimal, Decimal]:
+    """(what they pay, what we credit) for a bundle or a custom amount."""
+    if bundle_id:
+        chosen = platform_account.bundle(bundle_id)
+        if chosen is None:
+            raise TopUpError("That bundle does not exist.")
+        pay, credit = chosen.price, chosen.credit
+    else:
+        try:
+            pay = Decimal(str(amount)).quantize(Decimal("0.01"))
+        except (TypeError, ArithmeticError) as exc:
+            raise TopUpError("Enter an amount.") from exc
+        if pay < platform_account.MIN_TOPUP:
+            raise TopUpError(f"The smallest top-up is KSh {platform_account.MIN_TOPUP:,.0f}.")
+        if pay > platform_account.MAX_TOPUP:
+            raise TopUpError(f"The largest top-up is KSh {platform_account.MAX_TOPUP:,.0f}.")
+        credit = pay  # no bonus on a custom amount — bonuses belong to the bundles
+    return pay, credit
+
+
 def _finish(topup: TopUp, *, ok: bool, receipt: str = "", desc: str = "", raw=None) -> None:
     """Land a terminal result. Idempotent: a replayed callback (or the reconciler racing
     the callback) must not credit twice."""
     with db_transaction.atomic():
         locked = TopUp.objects.select_for_update().get(pk=topup.pk)
-        if locked.status != TopUp.Status.PENDING:
+        # TIMEOUT is OUR guess ("we heard nothing"), not Safaricom's verdict, so a late
+        # answer still lands. SUCCESS / FAILED are final.
+        if locked.status not in (TopUp.Status.PENDING, TopUp.Status.TIMEOUT):
             return  # already terminal — nothing to do
         locked.raw_callback = raw
         locked.callback_received_at = timezone.now()
@@ -161,5 +169,274 @@ def reconcile(topup: TopUp) -> None:
     if code == "0":
         # Daraja's query does not return the receipt; the money is in, the reference is not.
         _finish(topup, ok=True, desc=data.get("ResultDesc", "Reconciled"), raw=data)
-    elif code and code != "1032":  # 1032 = still awaiting the user's PIN
+    elif code:
+        # Any other result code is final: 1032 = cancelled by the user, 1037 = no response
+        # from the phone, 2001 = wrong PIN, 1 = insufficient balance. A request still waiting
+        # for the PIN does not come back with a code at all: Daraja answers HTTP 500
+        # ("The transaction is being processed"), which raises DarajaError above and stays
+        # pending. Treating 1032 as pending left a cancelled top-up spinning until it gave
+        # up as a "timeout", when the ISP had in fact pressed Cancel.
         _finish(topup, ok=False, desc=data.get("ResultDesc", "Failed"), raw=data)
+
+
+# --- B2B Express Checkout: the ISP pays from their business TILL -----------------------
+#
+# Same TopUp row, same idempotent credit, same "a cleared debt settles the statements" —
+# only the prompt differs. Instead of a PIN prompt on a person's phone, Safaricom sends a
+# USSD prompt to the till's Nominated Number, and the money leaves the business float.
+#
+# Two things are different and matter:
+#   * there is NO query API for a USSD push. A lost callback cannot be chased the way an
+#     STK one can; after B2B_TIMEOUT_MINUTES the row is marked TIMEOUT (our guess, which a
+#     late callback still overrides — see _finish) and shows up for the platform owner;
+#   * the success callback carries the M-Pesa receipt, so the credit is confirmed AFTER the
+#     fact with Daraja Transaction Status on our own paybill (receipt + amount + Completed),
+#     exactly like a C2B payment. A mismatch is flagged for the owner and alerted; it is not
+#     silently reversed, because the credit may already have paid for SMS.
+
+#: How long a till operator has to answer before we stop showing a spinner.
+B2B_TIMEOUT_MINUTES = 10
+#: Daraja's "cancelled by the till operator".
+B2B_CANCELLED = "4001"
+MAX_B2B_VERIFY_ATTEMPTS = 10
+
+
+def _b2b_path(kind: str) -> str:
+    from django.conf import settings
+
+    return f"/api/v1/billing/topup/b2b/{kind}/{settings.DARAJA_CALLBACK_TOKEN}/"
+
+
+def normalize_till(till) -> str:
+    value = "".join(ch for ch in str(till or "") if ch.isdigit())
+    if not 5 <= len(value) <= 7:
+        raise TopUpError("Enter your M-Pesa till number (5 to 7 digits).")
+    return value
+
+
+def initiate_b2b(*, operator, till: str, bundle_id: str = "", amount=None, user=None) -> TopUp:
+    """Send a USSD prompt to the ISP's business till asking it to pay our paybill."""
+    import uuid
+
+    till = normalize_till(till)
+    pay, credit = _price(bundle_id, amount)
+
+    topup = TopUp.objects.create(
+        operator=operator,
+        channel=TopUp.Channel.B2B,
+        amount=pay,
+        credit=credit,
+        bundle=bundle_id,
+        till=till,
+        request_ref_id=str(uuid.uuid4()),
+    )
+    try:
+        DarajaClient.for_platform().b2b_express_checkout(
+            debit_till=till,
+            amount=int(pay),
+            payment_ref=f"TOPUP{operator.id}",
+            request_ref_id=topup.request_ref_id,
+            callback_path=_b2b_path("callback"),
+        )
+    except DarajaError as exc:
+        topup.delete()
+        raise TopUpError(f"M-Pesa did not accept the request: {exc}") from exc
+
+    audit(
+        "platform_topup_started",
+        operator=operator,
+        actor=user,
+        target=topup,
+        amount=str(pay),
+        credit=str(credit),
+        channel="b2b",
+        till=till,
+    )
+    return topup
+
+
+def _field(payload: dict, *names):
+    """Daraja's B2B docs disagree with themselves on key casing; accept any."""
+    lowered = {str(k).lower(): v for k, v in (payload or {}).items()}
+    for name in names:
+        if name.lower() in lowered and lowered[name.lower()] not in (None, ""):
+            return lowered[name.lower()]
+    return None
+
+
+def handle_b2b_callback(payload: dict) -> TopUp | None:
+    """The B2B Express Checkout result. Returns the TopUp, or None if we do not know it.
+
+    Credits ONLY when Safaricom says paid AND the amount is exactly what we asked for. The
+    raw payload is kept either way."""
+    body = payload or {}
+    if isinstance(body.get("Result"), dict):  # tolerate the generic M-Pesa envelope
+        body = body["Result"]
+    request_id = _field(body, "requestId", "RequestRefID", "originatorConversationID")
+    if not request_id:
+        logger.warning("B2B callback without a request id: %r", str(payload)[:300])
+        return None
+    topup = TopUp.objects.filter(
+        channel=TopUp.Channel.B2B, request_ref_id=str(request_id)
+    ).first()
+    if topup is None:
+        logger.warning("B2B callback for unknown request %s", request_id)
+        return None
+
+    code = str(_field(body, "resultCode", "ResultCode") or "")
+    desc = str(_field(body, "resultDesc", "ResultDesc") or "")
+    receipt = str(_field(body, "transactionId", "TransactionID") or "")
+    conversation = str(_field(body, "conversationID", "ConversationID") or "")
+
+    if code != "0":
+        if code == B2B_CANCELLED and not desc:
+            desc = "Cancelled on the till."
+        _finish(topup, ok=False, desc=desc or f"Failed ({code or 'no code'})", raw=payload)
+        return topup
+
+    raw_amount = _field(body, "amount", "Amount")
+    try:
+        paid = Decimal(str(raw_amount)) if raw_amount is not None else None
+    except ArithmeticError:
+        paid = None
+    if paid is not None and paid != topup.amount:
+        # Never credit a different amount than we asked for. Money may have moved, so the
+        # owner must look — loudly.
+        logger.error(
+            "B2B top-up %s amount mismatch: asked %s, callback says %s", topup.pk,
+            topup.amount, raw_amount,
+        )
+        audit("platform_topup_amount_mismatch", operator=topup.operator, target=topup,
+              asked=str(topup.amount), reported=str(raw_amount), receipt=receipt)
+        _finish(topup, ok=False, receipt=receipt,
+                desc=f"Amount mismatch: asked {topup.amount}, M-Pesa reported {raw_amount}. "
+                     "Check the statement.", raw=payload)
+        return topup
+
+    if conversation:
+        TopUp.objects.filter(pk=topup.pk).update(merchant_request_id=conversation[:64])
+    _finish(topup, ok=True, receipt=receipt, desc=desc or "Paid from till", raw=payload)
+    return topup
+
+
+def time_out_stale_b2b() -> int:
+    """A prompt nobody answered. TIMEOUT is a guess, not a verdict — a late callback still
+    lands — but the ISP's console should stop spinning."""
+    from datetime import timedelta
+
+    cutoff = timezone.now() - timedelta(minutes=B2B_TIMEOUT_MINUTES)
+    return TopUp.objects.filter(
+        channel=TopUp.Channel.B2B, status=TopUp.Status.PENDING, created_at__lt=cutoff
+    ).update(status=TopUp.Status.TIMEOUT,
+             result_desc="No answer from the till. If it was paid, it will still land.")
+
+
+def request_b2b_verification(topup_id: int) -> str:
+    """Ask Daraja Transaction Status about a paid B2B top-up's receipt. The answer arrives
+    on TopUpB2BStatusResultView. Returns requested / unconfigured / skipped / error."""
+    topup = TopUp.objects.get(pk=topup_id)
+    if (topup.channel != TopUp.Channel.B2B or topup.verified_at
+            or topup.status != TopUp.Status.SUCCESS or not topup.mpesa_receipt):
+        return "skipped"
+    from django.conf import settings
+
+    base = settings.DARAJA_CALLBACK_BASE_URL.rstrip("/")
+    try:
+        resp = DarajaClient.for_platform().transaction_status(
+            topup.mpesa_receipt,
+            result_url=f"{base}{_b2b_path('status-result')}",
+            timeout_url=f"{base}{_b2b_path('status-timeout')}",
+        )
+    except DarajaError as exc:
+        if "not configured" in str(exc):
+            return "unconfigured"
+        TopUp.objects.filter(pk=topup.pk).update(
+            verification_attempts=topup.verification_attempts + 1,
+            verification_note=f"Status query failed: {exc}"[:255],
+        )
+        return "error"
+    TopUp.objects.filter(pk=topup.pk).update(
+        status_conversation_id=str(resp.get("ConversationID", ""))[:100],
+        status_requested_at=timezone.now(),
+        verification_attempts=topup.verification_attempts + 1,
+    )
+    return "requested"
+
+
+def apply_b2b_status_result(payload: dict) -> str:
+    """Daraja's Transaction Status answer for a B2B top-up. Verifies only on an exact match:
+    code 0, same receipt, same amount, status Completed. Anything else is flagged for the
+    platform owner (and alerted), never guessed."""
+    from apps.payments.verification import _result_params
+
+    result = (payload or {}).get("Result") or {}
+    conversation = str(result.get("ConversationID", ""))
+    params = _result_params(result)
+    receipt = str(params.get("receiptno") or params.get("transactionid") or "")
+    topup = None
+    if conversation:
+        topup = TopUp.objects.filter(
+            channel=TopUp.Channel.B2B, status_conversation_id=conversation
+        ).first()
+    if topup is None and receipt:
+        topup = TopUp.objects.filter(channel=TopUp.Channel.B2B, mpesa_receipt=receipt).first()
+    if topup is None:
+        logger.warning("B2B status result for unknown top-up: %s", conversation)
+        return "unknown"
+
+    with db_transaction.atomic():
+        topup = TopUp.objects.select_for_update().get(pk=topup.pk)
+        if topup.verified_at:
+            return "skipped"
+        code = str(result.get("ResultCode", ""))
+        try:
+            amount = Decimal(str(params.get("amount")))
+        except ArithmeticError:
+            amount = None
+        status_word = str(params.get("transactionstatus") or "Completed")
+        if (code == "0" and receipt == topup.mpesa_receipt and amount == topup.amount
+                and status_word.lower() == "completed"):
+            topup.verified_at = timezone.now()
+            topup.verification_note = ""
+            outcome = "verified"
+        else:
+            topup.verification_note = (
+                f"Provider answer did not confirm it (code {code or '?'}, receipt "
+                f"{receipt or '?'}, amount {amount if amount is not None else '?'}, "
+                f"status {status_word}); verify against the statement."
+            )[:255]
+            outcome = "needs_review"
+        topup.save(update_fields=["verified_at", "verification_note", "updated_at"])
+    audit("platform_topup_verification_result", operator=topup.operator, target=topup,
+          outcome=outcome, conversation=conversation)
+    if outcome == "needs_review":
+        logger.error("B2B top-up %s NOT confirmed by provider: %s", topup.pk,
+                     topup.verification_note)
+    return outcome
+
+
+def sweep_b2b() -> dict:
+    """Beat task body: time out unanswered prompts, then ask Daraja to confirm paid ones
+    (re-asked at most every 10 minutes)."""
+    from datetime import timedelta
+
+    from django.db.models import Q
+
+    out = {"timed_out": time_out_stale_b2b(), "requested": 0}
+    now = timezone.now()
+    ids = TopUp.objects.filter(
+        channel=TopUp.Channel.B2B,
+        status=TopUp.Status.SUCCESS,
+        verified_at__isnull=True,
+        verification_attempts__lt=MAX_B2B_VERIFY_ATTEMPTS,
+    ).exclude(mpesa_receipt="").filter(
+        Q(status_requested_at__isnull=True)
+        | Q(status_requested_at__lte=now - timedelta(minutes=10))
+    ).values_list("pk", flat=True)[:100]
+    for pk in ids:
+        result = request_b2b_verification(pk)
+        if result == "unconfigured":
+            break  # no initiator yet; the owner verifies these in Platform Control
+        if result == "requested":
+            out["requested"] += 1
+    return out

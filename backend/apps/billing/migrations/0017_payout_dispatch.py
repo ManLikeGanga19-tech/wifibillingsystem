@@ -8,7 +8,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('billing', '0015_verified_funds'),
+        ('billing', '0016_topup_b2b_channel'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
