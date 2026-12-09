@@ -1086,9 +1086,10 @@ class MikroTikRestAdapter(ProvisioningAdapter):
                 try:
                     q = c.get("/queue/simple", params={".proplist": ".id,dynamic"})
                     q.raise_for_status()
-                    diag.simple_queue_count = sum(
-                        1 for row in q.json() if str(row.get("dynamic", "false")) != "true"
-                    )
+                    rows = q.json()
+                    dynamic = sum(1 for row in rows if str(row.get("dynamic", "false")) == "true")
+                    diag.dynamic_queue_count = dynamic
+                    diag.simple_queue_count = len(rows) - dynamic
                 except httpx.HTTPError:
                     diag.notes.append("could not read simple queues")
 

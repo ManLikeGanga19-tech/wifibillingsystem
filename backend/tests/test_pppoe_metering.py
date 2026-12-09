@@ -319,3 +319,69 @@ def test_presence_marks_a_dropped_client_offline():
     DummyAdapter.pppoe_active = {}  # they dropped off the router
     metering.poll_presence_all()
     assert Client.objects.get(pk=client.pk).is_online is False
+
+
+# --- stale presence: a client who leaves the sweep while online must not stay "online" ----
+
+
+def test_a_suspended_client_who_dropped_is_marked_offline():
+    """Production bug: suspended mid-session, the flag froze at online for 2+ months
+    because the sweep only looked at ACTIVE clients."""
+    client = a_client()
+    online(client, 1, 1)
+    metering.poll_presence_all()
+    Client.objects.filter(pk=client.pk).update(status=Client.Status.SUSPENDED)
+    DummyAdapter.pppoe_active = {}  # kicked by the suspension
+    metering.poll_presence_all()
+    assert Client.objects.get(pk=client.pk).is_online is False
+
+
+def test_a_suspended_client_dialed_into_the_walled_garden_shows_online():
+    client = a_client()
+    Client.objects.filter(pk=client.pk).update(status=Client.Status.SUSPENDED)
+    online(client, 1, 1, ip="10.6.0.200")
+    metering.poll_presence_all()
+    client.refresh_from_db()
+    assert client.is_online is True
+    assert client.wan_ip == "10.6.0.200"
+
+
+@pytest.mark.parametrize(
+    "status", [Client.Status.CANCELLED, Client.Status.DISABLED, Client.Status.PENDING_INSTALL]
+)
+def test_a_client_with_no_secret_on_the_router_cannot_stay_online(status):
+    client = a_client()
+    Client.objects.filter(pk=client.pk).update(
+        status=status, is_online=True, wan_ip="10.6.0.9", session_uptime="9d"
+    )
+    DummyAdapter.pppoe_active = {}
+    metering.poll_presence_all()
+    client.refresh_from_db()
+    assert client.is_online is False
+    assert client.wan_ip is None
+    assert client.session_uptime == ""
+
+
+def test_stale_presence_cleanup_never_touches_another_isps_live_client():
+    """Two ISPs, colliding usernames: clearing A's stale flag must leave B's real one."""
+    isp_a = OperatorFactory(slug="isp-a")
+    isp_b = OperatorFactory(slug="isp-b")
+    stale = a_client(operator=isp_a, pppoe_username="shared-name-a")
+    Client.objects.filter(pk=stale.pk).update(status=Client.Status.CANCELLED, is_online=True)
+    live = a_client(operator=isp_b, pppoe_username="shared-name-b")
+    online(live, 5, 5)
+    metering.poll_presence_all()
+    assert Client.objects.get(pk=stale.pk).is_online is False
+    assert Client.objects.get(pk=live.pk).is_online is True
+    assert stale.operator_id != live.operator_id
+
+
+def test_suspending_marks_the_client_offline_immediately():
+    from apps.pppoe.services import suspend_client
+
+    client = a_client()
+    online(client, 1, 1)
+    metering.poll_presence_all()
+    client.refresh_from_db()
+    suspend_client(client)
+    assert Client.objects.get(pk=client.pk).is_online is False

@@ -139,9 +139,14 @@ class Command(BaseCommand):
         static_count = active.filter(connection_type=Client.Connection.STATIC).count()
         if diag.simple_queue_count is not None:
             note = (
-                f"  simple queues on router: {diag.simple_queue_count} "
+                f"  static simple queues: {diag.simple_queue_count} "
                 f"(static clients expect ~{static_count})"
             )
+            if diag.dynamic_queue_count is not None:
+                note += (
+                    f" · dynamic per-user queues: {diag.dynamic_queue_count} "
+                    "(one per connected customer = speed limits working)"
+                )
             if diag.simple_queue_count > static_count + 1:
                 self.stdout.write(self.style.WARNING(note + "  ← more than expected"))
                 hits.append(

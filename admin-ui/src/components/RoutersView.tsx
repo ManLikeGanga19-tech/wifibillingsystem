@@ -365,7 +365,8 @@ function DiagnoseModal({ router, onClose }: { router: ApiRouter; onClose: () => 
               <InfoRow label="Memory used" value={diag.mem_used_pct === null ? '—' : `${diag.mem_used_pct}%`} />
               <InfoRow label="Uptime" value={diag.uptime || '—'} />
               <InfoRow label="PPPoE online" value={diag.pppoe_active_count === null ? '—' : String(diag.pppoe_active_count)} />
-              <InfoRow label="Simple queues" value={diag.simple_queue_count === null ? '—' : String(diag.simple_queue_count)} />
+              <InfoRow label="Speed queues (connected users)" value={diag.dynamic_queue_count == null ? '—' : String(diag.dynamic_queue_count)} />
+              <InfoRow label="Static queues" value={diag.simple_queue_count === null ? '—' : String(diag.simple_queue_count)} />
             </div>
 
             {/* MSS clamp */}
