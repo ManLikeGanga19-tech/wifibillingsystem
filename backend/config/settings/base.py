@@ -524,6 +524,9 @@ DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "billing@wifios.local")
 
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "Africa/Nairobi"
+# Celery beat reads crontab hours in THIS zone. Unset, it defaults to UTC and every
+# schedule ran 3 hours late (the PPPoE suspend sweep "06:30 until evening" ran to 01:30).
+CELERY_TIMEZONE = TIME_ZONE
 USE_I18N = True
 USE_TZ = True
 

@@ -707,3 +707,43 @@ class BroadcastDismissal(models.Model):
 
     def __str__(self):
         return f"{self.user_id} dismissed broadcast#{self.broadcast_id}"
+
+
+class JobStatus(models.Model):
+    """The last heartbeat of one SCHEDULED background job (an entry in CELERY_BEAT_SCHEDULE).
+
+    Written by Celery task signals (core.jobs), one row per task name. It answers the
+    question no log can answer from outside the server: "is the scheduler actually running
+    this, and did it work last time?" A job that silently stops (scheduler down, a crash
+    on every run) shows up here as overdue or failing instead of being noticed weeks later.
+    """
+
+    task = models.CharField(max_length=200, unique=True)
+    last_started_at = models.DateTimeField(null=True, blank=True)
+    last_succeeded_at = models.DateTimeField(null=True, blank=True)
+    last_failed_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=500, blank=True)
+    last_duration_ms = models.PositiveIntegerField(null=True, blank=True)
+    runs = models.PositiveIntegerField(default=0)
+    failures = models.PositiveIntegerField(default=0)
+
+    def __str__(self):
+        return self.task
+
+
+class JobFailure(models.Model):
+    """A background task (scheduled or not) that crashed: provisioning, SMS, a sweep. The
+    platform's error inbox for work nobody is watching live. Capped and pruned (core.jobs)."""
+
+    task = models.CharField(max_length=200, db_index=True)
+    task_id = models.CharField(max_length=100, blank=True)
+    args = models.CharField(max_length=300, blank=True)
+    error = models.CharField(max_length=500)
+    traceback = models.TextField(blank=True)
+    failed_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-failed_at"]
+
+    def __str__(self):
+        return f"{self.task} @ {self.failed_at:%Y-%m-%d %H:%M}"
