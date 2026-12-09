@@ -55,6 +55,15 @@ def reconcile_pending_topups():
 
 
 @shared_task
+def sweep_b2b_topups():
+    """B2B (till) top-ups: time out unanswered prompts and confirm paid ones with Daraja
+    Transaction Status. A USSD push has no query API of its own, so this is its safety net."""
+    from .topup import sweep_b2b
+
+    return sweep_b2b()
+
+
+@shared_task
 def warn_past_due_operators():
     """Text an ISP the moment they cross the WARN line — before new sales stop.
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Check, Loader2, Plus, Smartphone, X, Zap } from 'lucide-react';
+import { AlertTriangle, Check, Loader2, Plus, Smartphone, Store, X, Zap } from 'lucide-react';
 import { api, ApiError, PlatformAccount } from '../../api/client';
 import { Btn, Field, inputCls, Panel, toast } from '../ui';
 
@@ -95,7 +95,7 @@ export default function BalanceCard({
   );
 }
 
-/** Pick a bundle, get an STK prompt, watch it land. */
+/** Pick a bundle, get a prompt (on a phone, or on the business till), watch it land. */
 function TopUpModal({
   account,
   onClose,
@@ -106,6 +106,11 @@ function TopUpModal({
   onPaid: () => void;
 }) {
   const [phone, setPhone] = useState('');
+  // 'till' = B2B Express Checkout: the prompt goes to the till's nominated phone and the
+  // money comes out of the business float, not someone's personal M-Pesa.
+  const [via, setVia] = useState<'phone' | 'till'>('phone');
+  const [till, setTill] = useState(() => localStorage.getItem('wifios.topup.till') ?? '');
+  const owed = Math.max(0, -Number(account.balance));
   const [bundle, setBundle] = useState(account.bundles[1]?.id ?? account.bundles[0]?.id ?? '');
   const [custom, setCustom] = useState('');
   const [useCustom, setUseCustom] = useState(false);
@@ -137,7 +142,8 @@ function TopUpModal({
       } catch {
         /* keep polling — a blip must not strand a payment that may have succeeded */
       }
-      if (Date.now() - started > 120_000) {
+      // A till operator has to find the phone, then enter an operator ID AND a PIN.
+      if (Date.now() - started > (via === 'till' ? 300_000 : 120_000)) {
         setState('failed');
         setMessage("We haven't heard from M-Pesa yet. If you paid, it will land shortly.");
         return;
@@ -148,16 +154,20 @@ function TopUpModal({
     return () => {
       if (timer.current) window.clearTimeout(timer.current);
     };
-  }, [topUpId, state, onPaid]);
+  }, [topUpId, state, onPaid, via]);
+
+  const target = via === 'till' ? till.trim() : phone.trim();
 
   const pay = async () => {
-    if (!phone.trim() || state === 'sending') return;
+    if (!target || state === 'sending') return;
     setState('sending');
     try {
-      const started = await api.account.topUp({
-        phone: phone.trim(),
-        ...(useCustom ? { amount: custom } : { bundle }),
-      });
+      const what = useCustom ? { amount: custom } : { bundle };
+      const started =
+        via === 'till'
+          ? await api.account.topUpFromTill({ till: target, ...what })
+          : await api.account.topUp({ phone: target, ...what });
+      if (via === 'till') localStorage.setItem('wifios.topup.till', target);
       setTopUpId(started.id);
       setMessage(started.detail);
       setState('waiting');
@@ -195,9 +205,11 @@ function TopUpModal({
           </div>
         ) : state === 'waiting' ? (
           <div className="flex flex-col items-center gap-3 py-8 text-center">
-            <Smartphone className="h-10 w-10" />
+            {via === 'till' ? <Store className="h-10 w-10" /> : <Smartphone className="h-10 w-10" />}
             <Loader2 className="h-5 w-5 animate-spin" />
-            <p className="text-sm font-bold">Check your phone</p>
+            <p className="text-sm font-bold">
+              {via === 'till' ? "Check the till's nominated phone" : 'Check your phone'}
+            </p>
             <p className="max-w-xs text-xs leading-relaxed text-[#141414]/60">{message}</p>
           </div>
         ) : (
@@ -247,6 +259,18 @@ function TopUpModal({
               {useCustom ? 'Choose a bundle instead' : 'Or enter your own amount'}
             </button>
 
+            {owed > 0 && (
+              <button
+                onClick={() => {
+                  setUseCustom(true);
+                  setCustom(String(Math.ceil(owed)));
+                }}
+                className="mt-3 ml-4 text-xs font-bold text-[#B22222] underline"
+              >
+                Pay what you owe (KSh {Math.ceil(owed).toLocaleString()})
+              </button>
+            )}
+
             {useCustom && (
               <Field label="Amount (KSh)" className="mt-2">
                 <input
@@ -259,25 +283,68 @@ function TopUpModal({
               </Field>
             )}
 
-            <Field label="M-Pesa number to charge" className="mt-4">
-              <input
-                className={inputCls}
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="07XX XXX XXX"
-                inputMode="tel"
-                autoFocus
-              />
-            </Field>
+            <div className="mt-4 flex gap-2 text-xs">
+              {(
+                [
+                  ['phone', 'M-Pesa phone'],
+                  ['till', 'Business till'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  onClick={() => setVia(id)}
+                  className={`border px-3 py-1.5 font-mono uppercase ${
+                    via === id
+                      ? 'border-[#141414] bg-[#141414] text-[#E4E3E0]'
+                      : 'border-[#141414]/25 bg-white hover:border-[#141414]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {via === 'phone' ? (
+              <Field label="M-Pesa number to charge" className="mt-3">
+                <input
+                  className={inputCls}
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="07XX XXX XXX"
+                  inputMode="tel"
+                  autoFocus
+                />
+              </Field>
+            ) : (
+              <Field label="Till number (Buy Goods)" className="mt-3">
+                <input
+                  className={inputCls}
+                  value={till}
+                  onChange={(e) => setTill(e.target.value)}
+                  placeholder="e.g. 123456"
+                  inputMode="numeric"
+                  autoFocus
+                />
+                <p className="text-[10px] leading-relaxed text-[#141414]/45">
+                  The prompt goes to the till's Nominated Number (set on the M-Pesa business
+                  portal). They approve with their operator ID and PIN; the money comes from the
+                  till, and you get a B2B receipt for your books.
+                </p>
+              </Field>
+            )}
 
             <div className="mt-4 flex justify-end">
-              <Btn onClick={pay} disabled={state === 'sending' || !phone.trim()}>
+              <Btn onClick={pay} disabled={state === 'sending' || !target}>
                 {state === 'sending' ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
                   <Zap className="h-4 w-4" />
                 )}
-                {state === 'sending' ? 'Sending…' : 'Send M-Pesa prompt'}
+                {state === 'sending'
+                  ? 'Sending…'
+                  : via === 'till'
+                    ? 'Send prompt to till'
+                    : 'Send M-Pesa prompt'}
               </Btn>
             </div>
           </>

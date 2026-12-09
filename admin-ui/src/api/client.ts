@@ -1230,6 +1230,7 @@ export interface PlatformInvoice {
 
 export interface TopUpStarted {
   id: number;
+  channel?: 'stk' | 'b2b';
   amount: string;
   credit: string;
   status: string;
@@ -1238,6 +1239,7 @@ export interface TopUpStarted {
 
 export interface TopUpStatus {
   id: number;
+  channel?: 'stk' | 'b2b';
   status: 'pending' | 'success' | 'failed' | 'timeout';
   amount: string;
   credit: string;
@@ -1888,6 +1890,14 @@ export const api = {
      *  own phone, and Safaricom already demands their M-Pesa PIN. */
     topUp: (params: { phone: string; bundle?: string; amount?: string }) =>
       request<TopUpStarted>('/billing/topup/', {
+        method: 'POST',
+        body: JSON.stringify(params),
+      }),
+
+    /** B2B Express Checkout: a USSD prompt to the ISP's business TILL's nominated phone,
+     *  paid from the till's float. Same TopUp row and status polling as the phone prompt. */
+    topUpFromTill: (params: { till: string; bundle?: string; amount?: string }) =>
+      request<TopUpStarted>('/billing/topup/b2b/', {
         method: 'POST',
         body: JSON.stringify(params),
       }),

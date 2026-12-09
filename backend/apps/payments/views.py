@@ -3,6 +3,7 @@ import json
 import logging
 
 from django.conf import settings
+from django.core.exceptions import ObjectDoesNotExist
 from django.db.models import Q
 from django.http import Http404, JsonResponse
 from django.utils import timezone
@@ -321,7 +322,22 @@ class HeldPaymentsView(APIView):
                 method=C2BPayment.Method.PAYBILL,
             ).select_related("operator").order_by("received_at")[:200]
         ]
-        rows = sorted(stk + c2b, key=lambda r: r["at"])
+        from apps.billing.models import TopUp
+
+        # An ISP paying US from their till: credited on the callback, confirmed after.
+        b2b = [
+            {
+                "kind": "b2b", "id": t.pk, "isp": t.operator.name, "amount": t.amount,
+                "reference": t.mpesa_receipt or t.request_ref_id, "phone": f"till {t.till}",
+                "at": t.created_at, "attempts": t.verification_attempts,
+                "note": t.verification_note, "gateway": "b2b-till",
+            }
+            for t in TopUp.objects.filter(
+                channel=TopUp.Channel.B2B, status=TopUp.Status.SUCCESS,
+                verified_at__isnull=True,
+            ).select_related("operator").order_by("created_at")[:200]
+        ]
+        rows = sorted(stk + c2b + b2b, key=lambda r: r["at"])
         return Response({"count": len(rows), "results": rows})
 
 
@@ -346,7 +362,7 @@ class VerifyHeldPaymentView(APIView):
             )
         except VerificationError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        except (Transaction.DoesNotExist, C2BPayment.DoesNotExist):
+        except (Transaction.DoesNotExist, C2BPayment.DoesNotExist, ObjectDoesNotExist):
             return Response({"detail": "No such payment."}, status=status.HTTP_404_NOT_FOUND)
         return Response({"detail": "Verified." if result == "verified" else "Already verified."})
 

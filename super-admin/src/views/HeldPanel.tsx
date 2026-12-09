@@ -51,7 +51,7 @@ export default function HeldPanel() {
             <tr key={key(p)} className="align-top">
               <td className={`${td} whitespace-nowrap tnum`}>{dt(p.at)}</td>
               <td className={td}>{p.isp || '—'}</td>
-              <td className={`${td} text-xs uppercase`}>{p.kind === 'stk' ? 'Hotspot' : 'Paybill'}</td>
+              <td className={`${td} text-xs uppercase`}>{p.kind === 'stk' ? 'Hotspot' : p.kind === 'b2b' ? 'Till top-up' : 'Paybill'}</td>
               <td className={`${td} tnum font-bold`}>{ksh(p.amount)}</td>
               <td className={td}>
                 <div className="font-mono text-xs">{p.reference}</div>
