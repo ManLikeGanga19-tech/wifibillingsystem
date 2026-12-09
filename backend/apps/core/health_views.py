@@ -24,7 +24,7 @@ from apps.payments.models import C2BPayment, Transaction
 from apps.provisioning.models import Router, Session
 
 from .permissions import IsPlatformStaff
-from .schema import OBJECT_RESPONSE
+from .schema import OBJECT_REQUEST, OBJECT_RESPONSE
 
 OK, WARN, CRIT = "ok", "warn", "crit"
 _RANK = {OK: 0, WARN: 1, CRIT: 2}
@@ -256,7 +256,7 @@ class PlatformRunJobView(APIView):
 
         return [IsPlatformOwner()]
 
-    @extend_schema(request=OBJECT_RESPONSE, responses=OBJECT_RESPONSE,
+    @extend_schema(request=OBJECT_REQUEST, responses=OBJECT_RESPONSE,
                    summary="Run a scheduled job now")
     def post(self, request):
         from .jobs import run_now

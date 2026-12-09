@@ -182,8 +182,9 @@ def test_schedules_run_on_nairobi_time(settings):
 
 
 def test_cron_next_run_is_read_in_nairobi_time(settings):
-    from celery.schedules import crontab
     from zoneinfo import ZoneInfo
+
+    from celery.schedules import crontab
 
     settings.CELERY_BEAT_SCHEDULE = {"morning": {"task": OK_TASK,
                                                  "schedule": crontab(minute=30, hour=6)}}
