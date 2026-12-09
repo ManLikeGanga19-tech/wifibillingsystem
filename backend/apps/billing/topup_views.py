@@ -58,6 +58,8 @@ def _summary(operator) -> dict:
             for b in platform_account.BUNDLES
         ],
         "min_topup": str(platform_account.MIN_TOPUP),
+        # Whether "pay from a business till" (B2B Express Checkout) is switched on.
+        "b2b_enabled": bool(getattr(settings, "DARAJA_B2B_ENABLED", False)),
     }
 
 
@@ -202,6 +204,11 @@ class B2BTopUpView(APIView):
         summary="Top up from a business till (M-Pesa B2B Express Checkout)",
     )
     def post(self, request):
+        if not getattr(settings, "DARAJA_B2B_ENABLED", False):
+            return Response(
+                {"detail": "Paying from a business till is not available yet. Pay by phone."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         s = B2BTopUpSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         try:

@@ -363,8 +363,23 @@ def test_without_an_initiator_the_sweep_leaves_it_for_the_owner(monkeypatch):
 # --- the HTTP surface -----------------------------------------------------------------------
 
 
-def test_the_console_starts_a_till_topup(daraja):
+def test_switched_off_by_default_the_till_option_is_hidden_and_refused(daraja, settings):
+    """Until Safaricom enables B2B Express Checkout on the live paybill, no ISP may meet a
+    button that cannot work."""
+    settings.DARAJA_B2B_ENABLED = False
+    operator = OperatorFactory(slug="b2b-off")
+    c = owner_client(operator)
+    assert c.get(reverse("platform-account")).data["b2b_enabled"] is False
+    resp = c.post(reverse("topup-b2b"), {"till": "123456", "amount": "500"}, format="json")
+    assert resp.status_code == 400
+    assert daraja.b2b_calls == []
+    assert not TopUp.objects.filter(operator=operator).exists()
+
+
+def test_the_console_starts_a_till_topup(daraja, settings):
+    settings.DARAJA_B2B_ENABLED = True
     operator = OperatorFactory(slug="b2b-api")
+    assert owner_client(operator).get(reverse("platform-account")).data["b2b_enabled"] is True
     resp = owner_client(operator).post(
         reverse("topup-b2b"), {"till": "123456", "amount": "500"}, format="json"
     )

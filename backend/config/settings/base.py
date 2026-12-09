@@ -459,6 +459,9 @@ DARAJA_CALLBACK_BASE_URL = os.getenv("DARAJA_CALLBACK_BASE_URL", "https://exampl
 # B2B Express Checkout (an ISP paying us from their business till by USSD prompt).
 # The name the till operator sees on the prompt, and the API path — Safaricom publishes
 # only the sandbox path, so production can be overridden without a code change.
+# OFF until Safaricom has enabled B2B Express Checkout on the live paybill: with it off the
+# console hides "Business till" and the endpoint refuses, so no ISP meets a dead button.
+DARAJA_B2B_ENABLED = os.getenv("DARAJA_B2B_ENABLED", "false").lower() == "true"
 DARAJA_B2B_PARTNER_NAME = os.getenv("DARAJA_B2B_PARTNER_NAME", "WIFI.OS")
 DARAJA_B2B_CHECKOUT_PATH = os.getenv("DARAJA_B2B_CHECKOUT_PATH", "/v1/ussdpush/get-msisdn")
 # Shared secret embedded in the callback path so random POSTs 404
