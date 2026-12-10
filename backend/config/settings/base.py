@@ -464,6 +464,24 @@ DARAJA_B2B_CHECKOUT_PATH = os.getenv("DARAJA_B2B_CHECKOUT_PATH", "/v1/ussdpush/g
 # Shared secret embedded in the callback path so random POSTs 404
 DARAJA_CALLBACK_TOKEN = os.getenv("DARAJA_CALLBACK_TOKEN", "dev-callback-token")
 
+# Kopo Kopo (K2 Connect). Two independent switches, both OFF by default:
+#   * PLATFORM_COLLECTION_PROVIDER=kopokopo  -> OUR managed collection (hotspot sales on the
+#     WIFI.OS gateway, and ISP STK top-ups) goes through Danamo's Kopo Kopo till instead of
+#     Daraja. Payments already started on Daraja are still verified on Daraja (the provider
+#     is read off each payment's reference), so flipping it back and forth strands nothing.
+#   * KOPOKOPO_GATEWAY_ENABLED=true -> ISPs may connect THEIR OWN Kopo Kopo account in
+#     Settings > Payments (money settles to them directly, like their own Daraja shortcode).
+# Callbacks are posted to DARAJA_CALLBACK_BASE_URL (our public HTTPS base) and are signed by
+# Kopo Kopo with the API key (X-KopoKopo-Signature); unsigned callbacks are refused.
+PLATFORM_COLLECTION_PROVIDER = os.getenv("PLATFORM_COLLECTION_PROVIDER", "daraja").strip().lower()
+KOPOKOPO_GATEWAY_ENABLED = os.getenv("KOPOKOPO_GATEWAY_ENABLED", "false").lower() == "true"
+KOPOKOPO_BASE_URL = os.getenv("KOPOKOPO_BASE_URL", "https://sandbox.kopokopo.com")
+KOPOKOPO_CLIENT_ID = os.getenv("KOPOKOPO_CLIENT_ID", "")
+KOPOKOPO_CLIENT_SECRET = os.getenv("KOPOKOPO_CLIENT_SECRET", "")
+KOPOKOPO_API_KEY = os.getenv("KOPOKOPO_API_KEY", "")
+# Danamo's Kopo Kopo till, or online-payments account number ("K123456").
+KOPOKOPO_TILL_NUMBER = os.getenv("KOPOKOPO_TILL_NUMBER", "")
+
 # The domain every ISP gets a subdomain of: acme.wifios.co.ke. This is the address a
 # customer's phone is sent to by the captive portal, so it is baked into the hotspot
 # login page on every router — see provisioning.onboarding and core.domains.

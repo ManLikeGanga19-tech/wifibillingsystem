@@ -5,9 +5,12 @@ without a shortcode of their own — Safaricom takes weeks to approve one, and a
 cannot take money in the meantime is an ISP who signs up with somebody else.
 """
 
+from django.conf import settings
+
 from . import catalog
 from .base import ChargeResult, GatewayError, PaymentEvent, PaymentGateway
 from .catalog import DIRECT, MANAGED, PLATFORM
+from .kopokopo import KopoKopo
 from .mpesa import MpesaDaraja, WifiosPaybill
 
 #: catalog id -> adapter. A gateway in the catalog but NOT here is one we show as
@@ -27,6 +30,12 @@ ADAPTERS: dict[str, type[PaymentGateway]] = {
     "wifios": WifiosPaybill,
     "mpesa": MpesaDaraja,
 }
+
+# An ISP's own Kopo Kopo account: built and verifiable, but switched on per deployment
+# (KOPOKOPO_GATEWAY_ENABLED) so it is proven on the sandbox before any ISP can pick it. The
+# catalog reads the same flag, so "available" and "implemented" can never disagree.
+if getattr(settings, "KOPOKOPO_GATEWAY_ENABLED", False):
+    ADAPTERS["kopokopo"] = KopoKopo
 
 
 def credentials_for(operator, gateway_id: str) -> dict:

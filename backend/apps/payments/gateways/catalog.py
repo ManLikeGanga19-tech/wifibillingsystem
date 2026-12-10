@@ -27,6 +27,12 @@ PLATFORM = "platform"
 DIRECT = "direct"
 
 
+def _kopokopo_enabled() -> bool:
+    from django.conf import settings
+
+    return bool(getattr(settings, "KOPOKOPO_GATEWAY_ENABLED", False))
+
+
 @dataclass(frozen=True)
 class Field:
     key: str
@@ -109,15 +115,42 @@ GATEWAYS: list[Gateway] = [
             ),
         ],
     ),
-    # --- Phase 5. Listed so the ISP can see what is coming, but honestly marked. -------
     Gateway(
         id="kopokopo",
         name="Kopo Kopo",
         region="Kopo Kopo · Kenya",
-        methods=("Mobile money till",),
-        settles="T+1 to your bank",
-        available=False,
+        methods=("STK", "Till"),
+        settles="To your bank via Kopo Kopo",
+        settlement=DIRECT,
+        note=(
+            "Your own Kopo Kopo till, with your K2 Connect API keys. Customers get the "
+            "M-Pesa prompt; Kopo Kopo settles the money to your bank — we never touch it. "
+            "Our fee is invoiced monthly instead."
+        ),
+        fields=[
+            Field(
+                "till_number",
+                "Till number",
+                placeholder="e.g. 5555555 or K555555",
+                help="Your Kopo Kopo till, or online-payments account number (starts with K).",
+            ),
+            Field(
+                "client_id",
+                "Client ID",
+                help="Kopo Kopo dashboard > Applications.",
+            ),
+            Field("client_secret", "Client secret", secret=True),
+            Field(
+                "api_key",
+                "API key",
+                secret=True,
+                help="Signs Kopo Kopo's payment notifications, so we can prove they are real.",
+            ),
+        ],
+        # Switched on per deployment once proven on the Kopo Kopo sandbox.
+        available=_kopokopo_enabled(),
     ),
+    # --- Phase 5. Listed so the ISP can see what is coming, but honestly marked. -------
     Gateway(
         id="pesapal",
         name="Pesapal",

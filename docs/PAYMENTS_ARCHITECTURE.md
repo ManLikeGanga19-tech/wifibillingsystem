@@ -58,6 +58,27 @@ query API for a USSD push: unanswered prompts time out after 10 min (a late call
 lands), and paid ones are confirmed with Transaction Status on the receipt (beat
 `sweep-b2b-topups`); anything unconfirmed shows in Platform Control > Held.
 
+## Kopo Kopo (K2 Connect), 2026-12
+
+Built behind two switches, both off by default:
+
+- `PLATFORM_COLLECTION_PROVIDER=kopokopo`: our managed collection (hotspot STK on the
+  `wifios` gateway, and ISP STK top-ups) starts on Danamo's Kopo Kopo till instead of Daraja.
+  Each payment is verified on the provider it was STARTED on, told apart by its reference
+  (K2 payment request ids are UUIDs, Daraja CheckoutRequestIDs are `ws_CO_...`), so the
+  switch can flip either way without stranding in-flight money. B2B till checkout and C2B
+  paybill stay on Daraja.
+- `KOPOKOPO_GATEWAY_ENABLED=true`: the `kopokopo` catalog entry (an ISP's OWN K2 till,
+  settlement `direct`) becomes available in Settings > Payments.
+
+K2 flow: `POST /oauth/token` (client credentials, one live token per app, cached and retried
+once on 401) -> `POST /api/v2/incoming_payments` (201 + Location; the UUID is our reference)
+-> signed callback (`X-KopoKopo-Signature` = HMAC-SHA256 of the raw body keyed with the API
+key; unsigned or wrong = 401, nothing settles) -> `GET /api/v2/incoming_payments/<id>` for
+verify/reconcile, at a URL we build, never one taken from a body. Callbacks are normalised
+into the existing idempotent `process_stk_callback`; the original K2 body is kept under
+`raw_callback["Original"]`. Tests: `tests/test_kopokopo.py`.
+
 ## Provider abstraction (mirrors the provisioning adapter pattern)
 
 **CollectionProvider** (money in)

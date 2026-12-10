@@ -286,9 +286,26 @@ class GatewayWebhookView(View):
     """
 
     def post(self, request, gateway_id: str, token: str):
+        from .gateways import GatewayError
+
         operator = Operator.objects.filter(webhook_token=token).first()
         if operator is None or gateway_id not in ADAPTERS:
             raise Http404
+
+        try:
+            gateway = get_gateway(operator, gateway_id)
+        except GatewayError:
+            logger.warning("%s webhook for %s, but that gateway is off", gateway_id,
+                           operator.slug)
+            return JsonResponse({"ResultCode": 0, "ResultDesc": "Accepted"})
+
+        # A provider that SIGNS its notifications (Kopo Kopo) is checked on the raw bytes,
+        # before a single field is read. A forged "paid" is refused outright: it is not a
+        # delivery the provider will retry, and verification would reject it anyway.
+        if not gateway.authenticate_webhook(request.body, request.headers):
+            logger.warning("REJECTED %s webhook for %s: bad or missing signature",
+                           gateway_id, operator.slug)
+            return JsonResponse({"detail": "Invalid signature."}, status=401)
 
         try:
             payload = json.loads(request.body.decode("utf-8"))
@@ -297,17 +314,23 @@ class GatewayWebhookView(View):
             return JsonResponse({"ResultCode": 0, "ResultDesc": "Accepted"})
 
         try:
-            self._handle(operator, gateway_id, payload)
+            self._handle(operator, gateway, payload)
         except Exception:
             logger.exception("Webhook crashed; reconciliation will settle it")
         return JsonResponse({"ResultCode": 0, "ResultDesc": "Accepted"})
 
-    def _handle(self, operator, gateway_id: str, payload: dict) -> None:
+    def _handle(self, operator, gateway, payload: dict) -> None:
         from .services import process_stk_callback
 
-        gateway = get_gateway(operator, gateway_id)
+        gateway_id = gateway.id
+        if not isinstance(payload, dict):
+            return
         event = gateway.parse_webhook(payload)
         if event is None or not event.reference:
+            return
+        if event.pending:
+            # No verdict yet. Settling it now would fail a payment still in progress; the
+            # reconciler asks the provider again shortly.
             return
 
         # The transaction must belong to THIS operator. Without that check, an ISP who
@@ -323,9 +346,9 @@ class GatewayWebhookView(View):
             )
             return
 
-        # M-Pesa gateways speak Daraja natively, so the existing (battle-tested, idempotent)
-        # callback handler does the work. Non-Daraja gateways will normalise into it.
-        process_stk_callback(payload)
+        # The existing (battle-tested, idempotent) callback handler does the work. Daraja
+        # gateways hand it Safaricom's own body; every other gateway normalises into it.
+        process_stk_callback(gateway.callback_payload(event))
 
 
 def _stored(operator, gateway_id: str) -> dict:

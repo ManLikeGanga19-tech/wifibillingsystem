@@ -24,6 +24,15 @@ _required = [
     "DJANGO_ALLOWED_HOSTS",
     "DARAJA_CALLBACK_TOKEN",  # the shared secret on the M-Pesa callback URL
 ]
+if os.getenv("PLATFORM_COLLECTION_PROVIDER", "daraja").strip().lower() == "kopokopo":
+    # Collecting on our Kopo Kopo till with a missing key would fail every customer at the
+    # door, and a missing API key would mean no callback can ever be authenticated.
+    _required += [
+        "KOPOKOPO_CLIENT_ID",
+        "KOPOKOPO_CLIENT_SECRET",
+        "KOPOKOPO_API_KEY",
+        "KOPOKOPO_TILL_NUMBER",
+    ]
 _missing = [v for v in _required if not os.getenv(v)]
 if _missing:
     raise RuntimeError(f"Missing required production env vars: {', '.join(_missing)}")

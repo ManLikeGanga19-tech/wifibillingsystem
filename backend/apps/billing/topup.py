@@ -43,6 +43,25 @@ def _callback_path() -> str:
     return f"/api/v1/billing/topup/callback/{settings.DARAJA_CALLBACK_TOKEN}/"
 
 
+def _on_kopokopo() -> bool:
+    """Top-ups follow the platform's collection provider (PLATFORM_COLLECTION_PROVIDER)."""
+    from django.conf import settings
+
+    return getattr(settings, "PLATFORM_COLLECTION_PROVIDER", "daraja") == "kopokopo"
+
+
+def _k2_callback_path() -> str:
+    from django.conf import settings
+
+    return f"/api/v1/billing/topup/k2-callback/{settings.DARAJA_CALLBACK_TOKEN}/"
+
+
+def _public(path: str) -> str:
+    from django.conf import settings
+
+    return f"{settings.DARAJA_CALLBACK_BASE_URL.rstrip('/')}{path}"
+
+
 def initiate(*, operator, phone: str, bundle_id: str = "", amount=None, user=None) -> TopUp:
     """Send the ISP an STK prompt for a bundle (or a custom amount)."""
     try:
@@ -60,17 +79,32 @@ def initiate(*, operator, phone: str, bundle_id: str = "", amount=None, user=Non
         phone=msisdn,
         checkout_request_id=None,  # filled below; a failed push leaves no orphan row
     )
-    try:
-        resp = DarajaClient.for_platform().stk_push(
-            phone=msisdn,
-            amount=int(pay),  # Daraja takes whole shillings
-            account_reference=f"TOPUP{operator.id}",
-            description="SMS top-up",
-            callback_path=_callback_path(),
-        )
-    except DarajaError as exc:
-        topup.delete()
-        raise TopUpError(f"M-Pesa did not accept the request: {exc}") from exc
+    if _on_kopokopo():
+        from apps.payments.kopokopo import KopoKopoClient, KopoKopoError
+
+        try:
+            request_id = KopoKopoClient.for_platform().stk_push(
+                phone=msisdn,
+                amount=int(pay),
+                callback_url=_public(_k2_callback_path()),
+                metadata={"account": f"TOPUP{operator.id}", "purpose": "platform top-up"},
+            )
+        except KopoKopoError as exc:
+            topup.delete()
+            raise TopUpError(f"M-Pesa did not accept the request: {exc}") from exc
+        resp = {"CheckoutRequestID": request_id}
+    else:
+        try:
+            resp = DarajaClient.for_platform().stk_push(
+                phone=msisdn,
+                amount=int(pay),  # Daraja takes whole shillings
+                account_reference=f"TOPUP{operator.id}",
+                description="SMS top-up",
+                callback_path=_callback_path(),
+            )
+        except DarajaError as exc:
+            topup.delete()
+            raise TopUpError(f"M-Pesa did not accept the request: {exc}") from exc
 
     topup.checkout_request_id = resp.get("CheckoutRequestID", "")
     topup.merchant_request_id = resp.get("MerchantRequestID", "")
@@ -154,11 +188,58 @@ def handle_callback(payload: dict) -> TopUp | None:
     return topup
 
 
+def _k2_verdict(topup: TopUp, payload: dict) -> None:
+    """Land a Kopo Kopo answer (callback or status query) on a top-up. Paid only on a
+    Success that covers the amount asked; Pending (no verdict) changes nothing."""
+    from apps.payments.kopokopo import parse_payment_request
+
+    facts = parse_payment_request(payload)
+    if facts is None or facts["id"] != topup.checkout_request_id:
+        return
+    if facts["paid"]:
+        if facts["amount"] is not None and facts["amount"] < topup.amount:
+            _finish(topup, ok=False, raw=payload,
+                    desc=f"Amount mismatch: paid {facts['amount']}, expected {topup.amount}")
+            logger.error("K2 top-up %s amount %s < %s", topup.pk, facts["amount"],
+                         topup.amount)
+            return
+        _finish(topup, ok=True, receipt=facts["receipt"], desc=facts["description"],
+                raw=payload)
+    elif facts["failed"]:
+        _finish(topup, ok=False, desc=facts["description"], raw=payload)
+
+
+def handle_k2_callback(payload: dict) -> TopUp | None:
+    """Kopo Kopo's (signature-checked) STK result for a top-up."""
+    from apps.payments.kopokopo import parse_payment_request
+
+    facts = parse_payment_request(payload)
+    if facts is None:
+        return None
+    topup = TopUp.objects.filter(checkout_request_id=facts["id"]).first()
+    if topup is None:
+        logger.warning("K2 top-up callback for unknown payment request %s", facts["id"])
+        return None
+    _k2_verdict(topup, payload)
+    return topup
+
+
 def reconcile(topup: TopUp) -> None:
-    """Ask Daraja what actually happened. The safety net for a callback that never came —
-    without this, an ISP who paid would sit on a spinner and their SMS would stay off."""
+    """Ask the provider what actually happened. The safety net for a callback that never
+    came — without this, an ISP who paid would sit on a spinner and their SMS would stay off.
+    Asked on the provider the top-up was STARTED on (read off its reference)."""
+    from apps.payments.kopokopo import KopoKopoClient, KopoKopoError, is_payment_request_id
+
     topup.reconcile_attempts += 1
     topup.save(update_fields=["reconcile_attempts", "updated_at"])
+    if is_payment_request_id(topup.checkout_request_id or ""):
+        try:
+            data = KopoKopoClient.for_platform().payment_request(topup.checkout_request_id)
+        except KopoKopoError as exc:
+            logger.info("K2 top-up %s not resolvable yet: %s", topup.pk, exc)
+            return
+        _k2_verdict(topup, data)
+        return
     try:
         data = DarajaClient.for_platform().stk_query(topup.checkout_request_id)
     except DarajaError as exc:
