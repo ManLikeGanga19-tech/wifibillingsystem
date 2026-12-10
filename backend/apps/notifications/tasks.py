@@ -282,3 +282,22 @@ def send_sales_digests():
             logger.exception("Could not send the sales digest for %s", operator.slug)
 
     return sent
+
+
+@shared_task(bind=True, max_retries=3, default_retry_delay=60)
+def send_platform_alert(self, subject: str, body: str):
+    """Email the platform team (PLATFORM_ALERT_EMAILS). See apps.core.platform_alerts."""
+    from django.conf import settings as dj_settings
+    from django.core.mail import send_mail
+
+    from apps.core.platform_alerts import recipients
+
+    to = recipients()
+    if not to:
+        return 0
+    from_email = getattr(dj_settings, "DEFAULT_FROM_EMAIL", "noreply@wifios.co.ke")
+    try:
+        return send_mail(subject, body, from_email, to, fail_silently=False)
+    except Exception as exc:
+        logger.exception("Could not send platform alert %r", subject)
+        raise self.retry(exc=exc) from exc

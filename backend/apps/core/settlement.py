@@ -416,6 +416,11 @@ def activate_operator(operator: Operator, *, actor=None, reason: str = "") -> in
     # common — approval, restore and self-activate all land here). A tenant returning from
     # a prior activation is REACTIVATED (won back); a brand-new one is ACTIVATED.
     if was != Operator.Status.ACTIVE:
+        if first_time:
+            # Only the FIRST go-live: restores and reactivations are not new customers.
+            from .platform_alerts import isp_went_live
+
+            isp_went_live(operator, reason=reason)
         prior = TenantLifecycleEvent.objects.filter(
             operator=operator, event=TenantLifecycleEvent.Event.ACTIVATED
         ).exists()
