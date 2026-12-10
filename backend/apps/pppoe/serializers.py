@@ -1,6 +1,7 @@
 from django.utils import timezone
 from rest_framework import serializers
 
+from apps.core.money import whole_shillings
 from apps.core.serializer_fields import TenantPrimaryKeyRelatedField
 from apps.fibre.models import FibrePoint
 from apps.ops.models import Equipment
@@ -10,6 +11,10 @@ from .models import AccessPoint, Client, Invoice, ServicePlan, Tower
 
 
 class ServicePlanSerializer(serializers.ModelSerializer):
+    price = serializers.DecimalField(
+        max_digits=10, decimal_places=2, validators=[whole_shillings]
+    )
+
     class Meta:
         model = ServicePlan
         fields = [
