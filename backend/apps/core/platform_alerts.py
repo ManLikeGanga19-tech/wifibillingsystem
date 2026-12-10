@@ -14,6 +14,7 @@ import logging
 
 from django.conf import settings
 from django.db import transaction
+from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
@@ -25,22 +26,54 @@ def recipients() -> list[str]:
     return [e.strip() for e in raw.split(",") if e.strip()]
 
 
+def _dispatch(subject: str, body: str) -> None:
+    """Hand the email to Celery. If the broker is down this must NOT raise: it runs
+    inside on_commit of a signup or an activation, and the ISP would see an error for
+    something that already succeeded. Log and move on."""
+    from apps.notifications.tasks import send_platform_alert
+
+    try:
+        send_platform_alert.delay(subject, body)
+    except Exception:
+        logger.exception("Could not queue platform alert %r", subject)
+
+
 def _queue(subject: str, body: str) -> None:
     if not recipients():
         return
-    from apps.notifications.tasks import send_platform_alert
+    transaction.on_commit(lambda: _dispatch(subject, body))
 
-    transaction.on_commit(lambda: send_platform_alert.delay(subject, body))
+
+def _owner(operator):
+    from apps.accounts.models import Role, User
+
+    return (
+        User.objects.filter(operator=operator, role=Role.TENANT_OWNER)
+        .order_by("date_joined", "pk")
+        .first()
+    )
 
 
 def _details(operator) -> str:
+    # The owner's LOGIN phone/email, not operator.contact_*: those are editable from
+    # Settings and may drift. Contact fields are shown too when they differ.
+    owner = _owner(operator)
+    name = (owner.name if owner else "") or operator.owner_name or "-"
+    phone = (owner.phone if owner else "") or operator.contact_phone or "-"
+    email = (owner.email if owner else "") or operator.contact_email or "-"
+    signed_up = timezone.localtime(operator.created_at).strftime("%d %b %Y, %H:%M EAT")
     lines = [
         f"    ISP:        {operator.name}",
         f"    Console:    https://{operator.slug}.wifios.co.ke",
-        f"    Owner:      {operator.owner_name or '-'}",
-        f"    Phone:      {operator.contact_phone or '-'}",
-        f"    Email:      {operator.contact_email or '-'}",
+        f"    Owner:      {name}",
+        f"    Phone:      {phone}",
+        f"    Email:      {email}",
     ]
+    if operator.contact_phone and operator.contact_phone != phone:
+        lines.append(f"    Contact ph: {operator.contact_phone}")
+    if operator.contact_email and operator.contact_email.lower() != email.lower():
+        lines.append(f"    Contact em: {operator.contact_email}")
+    lines.append(f"    Signed up:  {signed_up}")
     if getattr(operator, "county", ""):
         lines.append(f"    County:     {operator.county}")
     if getattr(operator, "referral_source", ""):
