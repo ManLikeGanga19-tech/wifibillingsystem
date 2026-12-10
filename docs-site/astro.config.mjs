@@ -100,6 +100,7 @@ export default defineConfig({
             { label: 'Billing & payments', slug: 'billing-payments' },
             { label: 'Wallet & payouts', slug: 'wallet' },
             { label: 'Expenses', slug: 'expenses' },
+            { label: 'Profit & Loss', slug: 'profit-loss' },
             { label: 'Reports', slug: 'reports' },
           ],
         },
