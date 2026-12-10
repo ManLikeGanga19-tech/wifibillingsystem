@@ -179,6 +179,29 @@ class PlatformHealthView(APIView):
             )
         )
 
+        # --- 5. Messages ------------------------------------------------------------
+        # Only OUR side counts here (managed SMS gateway, platform mailer, stuck queue).
+        # An ISP's empty balance or broken own gateway is theirs to fix: it shows on the
+        # Messages panel, not as a red platform board.
+        from apps.notifications import delivery
+
+        mh = delivery.health(now)
+        ours = mh["platform_failures_1h"]
+        rate = ours * 100 / (ours + mh["sent_1h"]) if ours else 0
+        checks.append(
+            _check(
+                "messages",
+                "SMS & email delivery",
+                CRIT if ours >= 5 and rate >= 50 else WARN if ours or mh["stuck"] else OK,
+                ours + mh["stuck"],
+                f"{ours} message(s) failed on OUR gateways in the last hour, "
+                f"{mh['stuck']} stuck in the queue over {delivery.STUCK_MINUTES} min. "
+                "Customers are not getting receipts and warnings. See the Messages panel."
+                if ours or mh["stuck"]
+                else "Platform gateways delivering; nothing stuck in the queue.",
+            )
+        )
+
         overall = max((c["state"] for c in checks), key=lambda s: _RANK[s])
 
         return Response(
