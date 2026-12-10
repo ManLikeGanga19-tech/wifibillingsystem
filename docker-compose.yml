@@ -21,6 +21,14 @@ x-backend: &backend
     FIELD_ENCRYPTION_KEY: ${FIELD_ENCRYPTION_KEY:-}
     DARAJA_CALLBACK_BASE_URL: ${DARAJA_CALLBACK_BASE_URL:-https://example.invalid}
     DARAJA_CALLBACK_TOKEN: ${DARAJA_CALLBACK_TOKEN:-dev-callback-token}
+    # Kopo Kopo (K2 Connect) sandbox — all off unless set in .env (see backend/.env.example).
+    PLATFORM_COLLECTION_PROVIDER: ${PLATFORM_COLLECTION_PROVIDER:-daraja}
+    KOPOKOPO_GATEWAY_ENABLED: ${KOPOKOPO_GATEWAY_ENABLED:-false}
+    KOPOKOPO_BASE_URL: ${KOPOKOPO_BASE_URL:-https://sandbox.kopokopo.com}
+    KOPOKOPO_CLIENT_ID: ${KOPOKOPO_CLIENT_ID:-}
+    KOPOKOPO_CLIENT_SECRET: ${KOPOKOPO_CLIENT_SECRET:-}
+    KOPOKOPO_API_KEY: ${KOPOKOPO_API_KEY:-}
+    KOPOKOPO_TILL_NUMBER: ${KOPOKOPO_TILL_NUMBER:-}
     AT_API_KEY: ${AT_API_KEY:-}
     NOTIFICATIONS_PROVIDER: ${NOTIFICATIONS_PROVIDER:-dummy}
     # Real SMTP, into a mailbox that cannot reach a human. This exercises the ACTUAL
