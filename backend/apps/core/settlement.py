@@ -441,6 +441,12 @@ def activate_operator(operator: Operator, *, actor=None, reason: str = "") -> in
         released_payments=released,
     )
     logger.info("%s is LIVE (%s); released %s held payment(s)", operator.slug, reason, released)
+
+    # First-ever activation only: a restore or an aborted offboarding is not a new ISP.
+    if first_time:
+        from apps.signup.alerts import WENT_LIVE, queue_onboarding_alert
+
+        queue_onboarding_alert(operator.pk, WENT_LIVE)
     return released
 
 

@@ -275,6 +275,9 @@ def complete_signup(draft: SignupApplication, *, password: str, ip: str | None) 
     )
     logger.info("New ISP signed up: %s (%s)", operator.name, operator.slug)
     _send_welcome(draft.email, draft.full_name, operator)
+    from .alerts import SIGNED_UP, queue_onboarding_alert
+
+    queue_onboarding_alert(operator.pk, SIGNED_UP)
     return operator
 
 

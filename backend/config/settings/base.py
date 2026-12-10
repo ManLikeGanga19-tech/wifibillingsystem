@@ -538,6 +538,10 @@ if EMAIL_USE_SSL:
 # accepts the TCP connection and then stalls pins a gunicorn worker indefinitely.
 EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT", "15"))
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "billing@wifios.local")
+# Internal "an ISP just onboarded" emails (signup completed, and first go-live).
+# Comma-separated. Blank = off.
+PLATFORM_ONBOARDING_ALERT_EMAILS = os.getenv("PLATFORM_ONBOARDING_ALERT_EMAILS", "")
+PLATFORM_ADMIN_URL = os.getenv("PLATFORM_ADMIN_URL", "https://admin.wifios.co.ke")
 
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "Africa/Nairobi"
