@@ -457,8 +457,9 @@ DARAJA_SECURITY_CREDENTIAL = os.getenv("DARAJA_SECURITY_CREDENTIAL", "")
 # Public HTTPS base Safaricom can reach, e.g. https://billing.example.com
 DARAJA_CALLBACK_BASE_URL = os.getenv("DARAJA_CALLBACK_BASE_URL", "https://example.invalid")
 # B2B Express Checkout (an ISP paying us from their business till by USSD prompt).
-# The name the till operator sees on the prompt, and the API path — Safaricom publishes
-# only the sandbox path, so production can be overridden without a code change.
+# The name the till operator sees on the prompt, and the API path. Safaricom API support
+# confirmed (2026-12-10) production uses the same path on api.safaricom.co.ke; the setting
+# stays so a future change needs no deploy.
 # OFF until Safaricom has enabled B2B Express Checkout on the live paybill: with it off the
 # console hides "Business till" and the endpoint refuses, so no ISP meets a dead button.
 DARAJA_B2B_ENABLED = os.getenv("DARAJA_B2B_ENABLED", "false").lower() == "true"
