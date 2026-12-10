@@ -7,6 +7,7 @@ whose session has ended, gets a flat 404 — we never reveal which. All the real
 """
 
 from django.conf import settings
+from django.db.models import Q
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.response import Response
@@ -163,8 +164,9 @@ class RecoverDevicesView(PublicAPIView):
             Session.objects.filter(
                 operator=operator,
                 status=Session.Status.ACTIVE,
-                hotspot_username=phone,  # M-Pesa sessions log in as the phone number
             )
+            # The phone that PAID. Older sessions also log in as the phone itself.
+            .filter(Q(transaction__phone=phone) | Q(hotspot_username=phone))
             .order_by("-created_at")
             .first()
         )
