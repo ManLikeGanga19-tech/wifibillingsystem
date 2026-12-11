@@ -16,6 +16,7 @@ from .topup_views import (
     TopUpB2BStatusResultView,
     TopUpB2BStatusTimeoutView,
     TopUpCallbackView,
+    TopUpK2CallbackView,
     TopUpStatusView,
     TopUpView,
 )
@@ -37,6 +38,9 @@ urlpatterns = [
     # Its OWN callback — this money flows the other way and must never be mistaken for a
     # subscriber payment.
     path("topup/callback/<str:token>/", TopUpCallbackView.as_view(), name="topup-callback"),
+    # Kopo Kopo's STK result for a top-up (signed; see TopUpK2CallbackView).
+    path("topup/k2-callback/<str:token>/", TopUpK2CallbackView.as_view(),
+         name="topup-k2-callback"),
     # From the ISP's business TILL (B2B Express Checkout), and Daraja's answers about it.
     path("topup/b2b/", B2BTopUpView.as_view(), name="topup-b2b"),
     path("topup/b2b/callback/<str:token>/", TopUpB2BCallbackView.as_view(),

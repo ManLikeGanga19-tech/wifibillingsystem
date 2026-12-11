@@ -340,6 +340,37 @@ class TopUpCallbackView(View):
         return JsonResponse({"ResultCode": 0, "ResultDesc": "Accepted"})
 
 
+@method_decorator(csrf_exempt, name="dispatch")
+class TopUpK2CallbackView(View):
+    """Kopo Kopo's STK result for a TOP-UP (PLATFORM_COLLECTION_PROVIDER=kopokopo).
+
+    Two locks: the secret token in the path (a wrong one is a 404), and Kopo Kopo's
+    X-KopoKopo-Signature over the raw body, keyed with our API key (a bad one is a 401).
+    Past those it always answers 200; reconciliation is what actually guarantees the result.
+    """
+
+    def post(self, request, token):
+        from apps.payments.kopokopo import signature_is_valid
+
+        if token != settings.DARAJA_CALLBACK_TOKEN:
+            raise Http404
+        signature = request.headers.get("X-KopoKopo-Signature", "")
+        if not signature_is_valid(request.body, signature, settings.KOPOKOPO_API_KEY):
+            logger.warning("REJECTED K2 top-up callback: bad or missing signature")
+            return JsonResponse({"detail": "Invalid signature."}, status=401)
+        try:
+            payload = json.loads(request.body.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            logger.warning("Malformed K2 top-up callback body: %r", request.body[:500])
+            return JsonResponse({"status": "accepted"})
+        try:
+            if isinstance(payload, dict):
+                topup.handle_k2_callback(payload)
+        except Exception:
+            logger.exception("K2 top-up callback crashed; reconciliation will settle it")
+        return JsonResponse({"status": "accepted"})
+
+
 def _daraja_ack() -> JsonResponse:
     return JsonResponse({"ResultCode": 0, "ResultDesc": "Accepted"})
 

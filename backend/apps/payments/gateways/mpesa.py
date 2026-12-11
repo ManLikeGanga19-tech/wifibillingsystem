@@ -89,6 +89,13 @@ class _DarajaGateway(PaymentGateway):
             raw=payload,
         )
 
+    def callback_payload(self, event: PaymentEvent) -> dict:
+        # Safaricom's own body, untouched; anything else (a K2 event on our own account) is
+        # normalised like every other gateway.
+        if isinstance(event.raw, dict) and "Body" in event.raw:
+            return event.raw
+        return super().callback_payload(event)
+
     def verify(self, tx) -> PaymentEvent | None:
         """The safety net. Daraja drops callbacks; without this a paid customer sits on a
         spinner forever, which is the bug that cost us a weekend."""
@@ -119,13 +126,74 @@ class _DarajaGateway(PaymentGateway):
 
 
 class WifiosPaybill(_DarajaGateway):
-    """Danamo's own paybill: the aggregator. Money lands with US."""
+    """Danamo's own account: the aggregator. Money lands with US.
+
+    Collected on Daraja (our paybill) or on Kopo Kopo (our till), per
+    PLATFORM_COLLECTION_PROVIDER. The switch decides only where NEW payments start: each
+    payment is verified on the provider it was started on, read off its reference (a Kopo
+    Kopo payment request id is a UUID, a Daraja CheckoutRequestID is not), so flipping the
+    switch mid-flight never queries a payment against the wrong provider.
+    """
 
     id = "wifios"
     settlement = PLATFORM
 
     def _client(self) -> DarajaClient:
         return DarajaClient.for_platform()
+
+    @staticmethod
+    def _on_kopokopo() -> bool:
+        return getattr(settings, "PLATFORM_COLLECTION_PROVIDER", "daraja") == "kopokopo"
+
+    @staticmethod
+    def _k2_client():
+        from ..kopokopo import KopoKopoClient, KopoKopoError
+
+        try:
+            return KopoKopoClient.for_platform()
+        except KopoKopoError as exc:
+            raise GatewayError(str(exc)) from exc
+
+    def charge(self, tx) -> ChargeResult:
+        if not self._on_kopokopo():
+            return super().charge(tx)
+        from .kopokopo import hook_path, k2_charge, public_url
+
+        # The per-tenant hook: its token names the operator, and the K2 signature (checked
+        # in authenticate_webhook) proves Kopo Kopo sent it.
+        return k2_charge(self._k2_client(), tx, public_url(hook_path(self.id, self.operator)))
+
+    def authenticate_webhook(self, body: bytes, headers) -> bool:
+        from .kopokopo import SIGNATURE_HEADER, k2_signed
+
+        # Anything K2-shaped (or claiming a K2 signature) must carry a VALID one. A Daraja
+        # body keeps the old rule (the secret URL), exactly as before.
+        looks_k2 = b'"data"' in (body or b"") or bool(
+            headers is not None and headers.get(SIGNATURE_HEADER)
+        )
+        if not looks_k2:
+            return True
+        return k2_signed(body, headers, getattr(settings, "KOPOKOPO_API_KEY", ""))
+
+    def parse_webhook(self, payload: dict) -> PaymentEvent | None:
+        if isinstance(payload, dict) and "data" in payload:
+            from .kopokopo import k2_event
+
+            try:
+                return k2_event(payload)
+            except Exception:
+                logger.exception("Unreadable Kopo Kopo webhook")
+                return None
+        return super().parse_webhook(payload)
+
+    def verify(self, tx) -> PaymentEvent | None:
+        from ..kopokopo import is_payment_request_id
+
+        if tx.checkout_request_id and is_payment_request_id(tx.checkout_request_id):
+            from .kopokopo import k2_verify
+
+            return k2_verify(self._k2_client, tx)
+        return super().verify(tx)
 
     def _callback_path(self) -> str:
         # The platform paybill has ONE callback, shared by every tenant — the transaction

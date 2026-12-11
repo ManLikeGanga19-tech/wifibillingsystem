@@ -70,11 +70,17 @@ def reconcile_pending_transactions():
         if event is None or event.pending:
             continue  # the gateway cannot say yet; try again next sweep
 
-        resp = event.raw
+        resp = event.raw if isinstance(event.raw, dict) else {}
         result_code = "0" if event.paid else str(resp.get("ResultCode", "1"))
+        if event.paid and event.amount is not None and event.amount < tx.amount:
+            # The provider reports LESS than we asked. Never a success: fail it, like the
+            # callback handler does.
+            result_code = "1"
+            resp = {**resp, "ResultDesc": f"Amount mismatch: paid {event.amount}, "
+                                          f"expected {tx.amount}"}
         tx.reconcile_attempts += 1
         if result_code == "0":
-            mark_reconciled_success(tx, resp)
+            mark_reconciled_success(tx, resp, receipt=event.receipt)
             settled += 1
         elif result_code:
             from django.db import transaction as db_transaction
@@ -94,7 +100,9 @@ def reconcile_pending_transactions():
                 locked.result_code = (
                     int(result_code) if result_code.lstrip("-").isdigit() else None
                 )
-                locked.result_desc = str(resp.get("ResultDesc", ""))[:255]
+                locked.result_desc = str(
+                    resp.get("ResultDesc", "") or event.description
+                )[:255]
                 locked.reconcile_attempts = tx.reconcile_attempts
                 locked.save()
             settled += 1

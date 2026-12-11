@@ -79,3 +79,34 @@ class PaymentGateway(ABC):
     @abstractmethod
     def verify(self, tx) -> PaymentEvent | None:
         """Ask the gateway. None when it still cannot say."""
+
+    def authenticate_webhook(self, body: bytes, headers) -> bool:
+        """Is this notification really from the provider? Checked on the RAW body before
+        anything is parsed. The default trusts the per-tenant secret URL that routed it here
+        (Daraja signs nothing); a provider that signs its callbacks must override this."""
+        return True
+
+    def callback_payload(self, event: PaymentEvent) -> dict:
+        """The event in the shape the (idempotent, battle-tested) settlement handler reads.
+        A Daraja gateway passes Safaricom's own body through; every other gateway is
+        normalised here, so the ledger never learns which provider it was."""
+        return stk_callback_from(event)
+
+
+def stk_callback_from(event: PaymentEvent, *, source: str = "") -> dict:
+    """A Daraja-shaped stkCallback carrying a normalised event. The provider's own body is
+    kept verbatim under `Original`, so the stored raw_callback still shows what it sent."""
+    items = []
+    if event.amount is not None:
+        items.append({"Name": "Amount", "Value": str(event.amount)})
+    if event.receipt:
+        items.append({"Name": "MpesaReceiptNumber", "Value": event.receipt})
+    callback = {
+        "CheckoutRequestID": event.reference,
+        # 0 = paid; 1 = the generic "not paid" (it is never 1037, so never a "timeout").
+        "ResultCode": 0 if event.paid else 1,
+        "ResultDesc": event.description or ("Paid" if event.paid else "Not paid"),
+    }
+    if items:
+        callback["CallbackMetadata"] = {"Item": items}
+    return {"Body": {"stkCallback": callback}, "Source": source, "Original": event.raw}

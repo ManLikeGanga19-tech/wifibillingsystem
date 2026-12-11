@@ -271,15 +271,18 @@ def _upgrade_late_success(tx: Transaction, stk: dict, payload: dict) -> Transact
     return tx
 
 
-def mark_reconciled_success(tx: Transaction, query_response: dict) -> None:
-    """A pending transaction confirmed paid via STK Query (callback was lost)."""
+def mark_reconciled_success(tx: Transaction, query_response: dict, receipt: str = "") -> None:
+    """A pending transaction confirmed paid via the provider's status query (callback was
+    lost). Daraja's query carries no receipt; Kopo Kopo's does, and it is kept."""
     with db_transaction.atomic():
         tx = Transaction.objects.select_for_update().get(pk=tx.pk)
         if tx.is_terminal:
             return
         tx.status = Transaction.Status.RECONCILED
         tx.result_code = 0
-        tx.result_desc = "Confirmed via stkpushquery (callback lost)"
+        tx.result_desc = "Confirmed via provider status query (callback lost)"
+        if receipt:
+            tx.mpesa_receipt = str(receipt)[:30]
         tx.raw_callback = query_response
         tx.callback_received_at = timezone.now()
         tx.save()
