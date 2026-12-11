@@ -184,7 +184,7 @@ export default function WalletView({ canWithdraw }: { canWithdraw: boolean }) {
         ) : (
           <form onSubmit={withdraw} className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end max-w-2xl">
             <Field label={`Amount (min ${fmtKsh(summary?.minimum_payout ?? 100)})`}>
-              <input type="number" min="100" step="0.01" required value={amount} onChange={(e) => setAmount(e.target.value)} className={inputCls} />
+              <input type="number" min="100" step="1" inputMode="numeric" required value={amount} onChange={(e) => setAmount(e.target.value)} className={inputCls} />
             </Field>
             {/* No destination fields: money goes to the ONE verified settlement account,
                 shown read-only. It can't be redirected here — that would bypass the

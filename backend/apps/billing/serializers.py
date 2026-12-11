@@ -1,5 +1,7 @@
 from rest_framework import serializers
 
+from apps.core.money import whole_shillings
+
 from .models import LedgerEntry, Payout
 
 
@@ -78,7 +80,10 @@ class WithdrawSerializer(serializers.Serializer):
     """A withdrawal is only an AMOUNT. The destination is the verified settlement
     account — never submitted here, so it can't be redirected without the change-code."""
 
-    amount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=1)
+    #: Whole shillings: B2C sends whole shillings, so cents would be debited but never paid.
+    amount = serializers.DecimalField(
+        max_digits=12, decimal_places=2, min_value=1, validators=[whole_shillings]
+    )
     #: The 6-digit code from the ISP owner's authenticator app — or one of their
     #: recovery codes. Required: this is money leaving our custody.
     mfa_code = serializers.CharField(max_length=32, required=False, allow_blank=True)
