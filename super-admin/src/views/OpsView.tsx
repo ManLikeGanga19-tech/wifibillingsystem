@@ -2,6 +2,7 @@ import { AlertOctagon, AlertTriangle, CheckCircle2, Cpu, RadioTower } from 'luci
 import { api, ksh, num, type HealthCheck, type HealthState } from '../api/client';
 import { ErrorBox, Panel, RefreshBtn, Spinner, Stat, useLoad } from '../components/ui';
 import JobsPanel from './JobsPanel';
+import LoginsPanel from './LoginsPanel';
 import MessagesPanel from './MessagesPanel';
 
 /**
@@ -174,6 +175,8 @@ export default function OpsView() {
       <JobsPanel />
 
       <MessagesPanel />
+
+      <LoginsPanel />
     </div>
   );
 }

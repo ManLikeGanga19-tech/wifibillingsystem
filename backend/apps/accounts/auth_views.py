@@ -21,6 +21,7 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.views import TokenObtainPairView
 
 from apps.core.phone import InvalidPhoneError, normalize_msisdn
 from apps.core.schema import (
@@ -31,6 +32,7 @@ from apps.core.schema import (
 )
 from apps.core.services import audit
 
+from . import login_audit
 from .cookie_auth import (
     REFRESH_COOKIE,
     SESSION_CLAIM,
@@ -42,6 +44,8 @@ from .cookie_auth import (
     make_refresh,
     set_auth_cookies,
 )
+
+from .models import LoginAttempt
 
 logger = logging.getLogger(__name__)
 
@@ -143,6 +147,10 @@ class CookieLoginView(APIView):
         )
 
         if _is_locked(identifier):
+            login_audit.record_attempt(
+                request, identifier=identifier, outcome=LoginAttempt.Outcome.LOCKED_OUT,
+                user=login_audit.account_for(identifier),
+            )
             # Deliberately says "too many attempts" rather than "wrong password": at
             # this point we are talking to an attacker, and there is nothing left to
             # protect by pretending otherwise. The real owner is told what to do.
@@ -165,6 +173,13 @@ class CookieLoginView(APIView):
             serializer.is_valid(raise_exception=True)
         except Exception:
             _record_failure(identifier)
+            # The person sees one vague message; the log keeps the real reason, for
+            # platform support only (Platform Control > System Health > Logins).
+            account = login_audit.account_for(identifier)
+            login_audit.record_attempt(
+                request, identifier=identifier, user=account,
+                outcome=login_audit.failure_outcome(account),
+            )
             return Response(
                 # Deliberately one message for both fields and both identifiers —
                 # naming which half was wrong tells an attacker which half was right.
@@ -173,6 +188,10 @@ class CookieLoginView(APIView):
             )
 
         _clear_failures(identifier)
+        login_audit.record_attempt(
+            request, identifier=identifier, outcome=LoginAttempt.Outcome.SUCCESS,
+            user=serializer.user,
+        )
         tokens = serializer.validated_data
         # Hand the client a CSRF token to echo back on future writes. It is a
         # readable cookie ON PURPOSE (double-submit): an attacker's site cannot read
@@ -345,3 +364,147 @@ class ChangePasswordView(APIView):
         return set_auth_cookies(
             resp, access=str(refresh.access_token), refresh=str(refresh), user=user
         )
+
+
+# ---- the bearer-token door ---------------------------------------------------------------
+
+
+class GuardedTokenObtainPairView(TokenObtainPairView):
+    """`auth/token/` for scripts and the CLI. It is a second password door, so it gets the
+    SAME per-IP throttle, per-account lockout and attempt log as the console login.
+    Unguarded, it let anyone grind passwords at the 60/min anonymous rate while the
+    10-strike lockout on the console never tripped."""
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "login"
+
+    def post(self, request, *args, **kwargs):
+        identifier = resolve_identifier(str(request.data.get("phone") or ""))
+        if _is_locked(identifier):
+            login_audit.record_attempt(
+                request, identifier=identifier, outcome=LoginAttempt.Outcome.LOCKED_OUT,
+                user=login_audit.account_for(identifier), channel="token",
+            )
+            return Response(
+                {"detail": f"Too many failed attempts. Try again in {LOCKOUT_MINUTES} minutes."},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+        data = request.data.copy() if hasattr(request.data, "copy") else dict(request.data)
+        data["phone"] = identifier
+        serializer = self.get_serializer(data=data)
+        account = login_audit.account_for(identifier)
+        try:
+            serializer.is_valid(raise_exception=True)
+        except Exception:
+            _record_failure(identifier)
+            login_audit.record_attempt(
+                request, identifier=identifier, user=account, channel="token",
+                outcome=login_audit.failure_outcome(account),
+            )
+            return Response(
+                {"detail": "Wrong phone/email or password."},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+        _clear_failures(identifier)
+        login_audit.record_attempt(
+            request, identifier=identifier, outcome=LoginAttempt.Outcome.SUCCESS,
+            user=serializer.user, channel="token",
+        )
+        return Response(serializer.validated_data, status=status.HTTP_200_OK)
+
+
+# ---- forgot password ---------------------------------------------------------------------
+
+RESET_SENT = (
+    "If that phone or email belongs to an account with an email address, we've sent it a "
+    "reset link. It works for 30 minutes."
+)
+
+
+class PasswordResetRequestSerializer(serializers.Serializer):
+    identifier = serializers.CharField(max_length=254)
+
+
+class PasswordResetConfirmSerializer(serializers.Serializer):
+    token = serializers.CharField(max_length=512)
+    new_password = serializers.CharField(max_length=128)
+
+
+@extend_schema(request=PasswordResetRequestSerializer, responses={200: DetailSerializer},
+               summary="Email a password-reset link (same answer whether or not the account exists)")
+class PasswordResetRequestView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "password-reset"
+
+    def post(self, request):
+        from . import password_reset
+
+        s = PasswordResetRequestSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        identifier = resolve_identifier(s.validated_data["identifier"])
+        user = login_audit.account_for(identifier)
+        sent = password_reset.request_reset(user)
+        login_audit.record_attempt(
+            request, identifier=identifier, user=user,
+            outcome=LoginAttempt.Outcome.RESET_REQUESTED,
+        )
+        if sent:
+            audit("password_reset_requested", operator=user.operator, actor=None, target=user,
+                  ip=login_audit.client_ip(request))
+        return Response({"detail": RESET_SENT})
+
+
+@extend_schema(request=PasswordResetConfirmSerializer,
+               responses={200: DetailSerializer, 400: DetailSerializer},
+               summary="Choose a new password with a reset link's token")
+class PasswordResetConfirmView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "password-reset"
+
+    def post(self, request):
+        from . import password_reset
+
+        s = PasswordResetConfirmSerializer(data=request.data)
+        s.is_valid(raise_exception=True)
+        user = password_reset.user_from_token(s.validated_data["token"])
+        if user is None:
+            return Response(
+                {"detail": "This reset link has expired or was already used. Ask for a new one."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        new_password = s.validated_data["new_password"]
+        if len(new_password) < ChangePasswordView.MIN_LENGTH:
+            return Response(
+                {"detail": f"Use at least {ChangePasswordView.MIN_LENGTH} characters."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            validate_password(new_password, user=user)
+        except DjangoValidationError as exc:
+            return Response({"detail": " ".join(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)
+
+        user.set_password(new_password)
+        user.must_change_password = False
+        user.save(update_fields=["password", "must_change_password"])
+        # Every session on the old password ends now, and the lockout they probably hit on
+        # the way here is lifted: they have just proved they own the inbox.
+        user.revoke_sessions()
+        _clear_failures(user.phone)
+        login_audit.record_attempt(
+            request, identifier=user.phone, user=user,
+            outcome=LoginAttempt.Outcome.RESET_COMPLETED,
+        )
+        audit("password_reset_completed", operator=user.operator, actor=user, target=user,
+              ip=login_audit.client_ip(request))
+        password_reset.send_mail_safely(
+            "Your WIFI.OS password was changed",
+            f"Hi {user.name or 'there'},\n\nThe password for your WIFI.OS console was just "
+            "changed using a reset link, and every signed-in device was signed out.\n\n"
+            "IF THIS WASN'T YOU, contact us immediately.\n\n— WIFI.OS",
+            user.email,
+        )
+        return Response({"detail": "Password changed. Sign in with your new password."})
