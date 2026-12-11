@@ -156,24 +156,22 @@ def test_reminders_are_off_by_default():
 def test_auto_generate_off_skips_the_operator():
     operator = OperatorFactory(slug="manual")
     PppoeSettings.objects.create(operator=operator, auto_generate_invoices=False)
-    PppoeClientFactory(
-        operator=operator, status=Client.Status.ACTIVE,
-        billing_day=timezone.localdate().day,
-    )
+    PppoeClientFactory(operator=operator, status=Client.Status.ACTIVE, billing_day=5)
 
-    issue_due_invoices()
+    # Next month's 5th: the client existed by then, so only the setting stops the bill.
+    next_fifth = (timezone.localdate().replace(day=1) + timedelta(days=32)).replace(day=5)
+    issue_due_invoices(today=next_fifth)
 
     assert Invoice.objects.filter(operator=operator).count() == 0
 
 
 def test_auto_generate_on_by_default_issues_invoices():
     operator = OperatorFactory(slug="auto")
-    PppoeClientFactory(
-        operator=operator, status=Client.Status.ACTIVE,
-        billing_day=timezone.localdate().day,
-    )
+    PppoeClientFactory(operator=operator, status=Client.Status.ACTIVE, billing_day=5)
 
-    issue_due_invoices()
+    # Next month's 5th: the client existed by then, so it is billed.
+    next_fifth = (timezone.localdate().replace(day=1) + timedelta(days=32)).replace(day=5)
+    issue_due_invoices(today=next_fifth)
 
     assert Invoice.objects.filter(operator=operator).count() == 1
 

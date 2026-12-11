@@ -37,7 +37,9 @@ def sync_router_sessions(router) -> dict:
             session.status = Session.Status.EXPIRED
             session.save(update_fields=["status", "updated_at"])
             try:
-                adapter.suspend_user(session)
+                from .services import release_router_user
+
+                release_router_user(session, adapter)
             except Exception:
                 pass
             report["expired"] += 1

@@ -10,9 +10,9 @@ A **plan** is a package you sell. There are two kinds, matching the two ways you
 Prepaid time or data bundles for the captive portal. Each has:
 
 - **Name and price** (e.g. *Daily Unlimited*, KSh 100).
-- **Duration** — how long the access lasts (1 hour, 1 day, 1 week…).
+- **Duration** — how long the access lasts: a number and a unit (**Minutes**, **Hours**, **Days**, **Weeks** or **Months**, where a month is 30 days). It's saved exactly, so *1 Hour* is a full 60 minutes. The form shows what customers will see on the portal (for example *Customers see: 1 Hour*) as you type.
 - **Speed** — download and upload limits.
-- **Data cap** — optional; leave empty for unlimited.
+- **Data cap (GB)** — optional; leave empty for unlimited. When a customer uses it up, their access ends even if time is left.
 - **Shared devices** and **TV slots** — how many devices one purchase covers.
 
 ## PPPoE (broadband) plans

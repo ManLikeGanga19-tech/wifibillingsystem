@@ -126,8 +126,12 @@ def send_sms(operator, to_phone: str, body: str, *, category=Message.Category.OT
 
 
 def _session_phone(session) -> str:
-    """The customer's number for a session. Hotspot logins use the phone AS the
-    username; vouchers use the code, so fall back to the subscriber."""
+    """The customer's number for a session: the phone that paid for it. Older M-Pesa
+    sessions log in AS the phone; newer ones as phone-<session id>; vouchers use the code,
+    so fall back to the subscriber."""
+    tx = getattr(session, "transaction", None) if session.transaction_id else None
+    if tx is not None and tx.phone:
+        return tx.phone
     username = session.hotspot_username or ""
     if username.isdigit():
         return username

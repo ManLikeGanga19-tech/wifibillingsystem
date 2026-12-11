@@ -1,6 +1,8 @@
 import logging
 import secrets
 
+from django.db import transaction as db_transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.core.services import audit
@@ -68,22 +70,30 @@ def create_session_for_transaction(tx) -> Session:
         return existing
     now = timezone.now()
     held = _clock_held(tx.operator)
-    return Session.objects.create(
-        operator=tx.operator,
-        subscriber=tx.subscriber,
-        plan=tx.plan,
-        router=pick_router(tx.operator, tx.router),
-        transaction=tx,
-        hotspot_username=tx.phone,
-        hotspot_password=_hotspot_password(),
-        starts_at=now,
-        # A held clock still records a provisional window (so the portal has something to
-        # show); the real one is stamped at first login. The expiry sweep ignores held
-        # sessions, so this value never cuts anyone off early.
-        expires_at=now + tx.plan.duration,
-        mac_address=tx.mac_address,
-        clock_started=not held,
-    )
+    with db_transaction.atomic():
+        session = Session.objects.create(
+            operator=tx.operator,
+            subscriber=tx.subscriber,
+            plan=tx.plan,
+            router=pick_router(tx.operator, tx.router),
+            transaction=tx,
+            hotspot_username=tx.phone,  # replaced below, once the session has its id
+            hotspot_password=_hotspot_password(),
+            starts_at=now,
+            # A held clock still records a provisional window (so the portal has something
+            # to show); the real one is stamped at first login. The expiry sweep ignores
+            # held sessions, so this value never cuts anyone off early.
+            expires_at=now + tx.plan.duration,
+            mac_address=tx.mac_address,
+            clock_started=not held,
+        )
+        # Its OWN router user. With the bare phone, a second purchase rewrote the first's
+        # router user (and inherited its uptime counter), and the first one's expiry then
+        # deleted it from under the second. Customers never type this: the paying device
+        # is logged in for them.
+        session.hotspot_username = f"{tx.phone}-{session.pk}"
+        session.save(update_fields=["hotspot_username"])
+    return session
 
 
 def create_session_for_voucher(voucher, mac: str = "", router=None) -> Session:
@@ -217,8 +227,42 @@ def activate(session: Session) -> None:
         logger.exception("Could not queue the online-confirmation SMS for session %s", session.pk)
 
 
+def router_user_still_needed(session: Session) -> bool:
+    """Does another live session of this ISP, on this router, log in as the same router
+    user? Sessions created before per-session usernames shared the phone as their router
+    user, so removing it for one would cut off the other, paid one."""
+    now = timezone.now()
+    return (
+        Session.objects.filter(
+            operator_id=session.operator_id,
+            router_id=session.router_id,
+            hotspot_username=session.hotspot_username,
+            status=Session.Status.ACTIVE,
+        )
+        .exclude(pk=session.pk)
+        .filter(Q(expires_at__gt=now) | Q(clock_started=False))
+        .exists()
+    )
+
+
+def release_router_user(session: Session, adapter=None) -> bool:
+    """Take a session's access off the router, unless another live session still uses the
+    same router user. Returns whether it was removed."""
+    if router_user_still_needed(session):
+        audit(
+            "router_user_kept",
+            operator=session.operator,
+            target=session,
+            username=session.hotspot_username,
+            reason="another live session on this router uses the same login",
+        )
+        return False
+    (adapter or get_adapter(session.router)).suspend_user(session)
+    return True
+
+
 def suspend(session: Session, new_status: str | None = None) -> None:
-    get_adapter(session.router).suspend_user(session)
+    release_router_user(session)
     if new_status:
         session.status = new_status
         session.save(update_fields=["status", "updated_at"])

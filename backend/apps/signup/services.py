@@ -25,6 +25,7 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 from apps.accounts.models import Role, User
+from apps.core import platform_alerts
 from apps.core.models import Operator
 from apps.core.services import audit
 
@@ -275,6 +276,7 @@ def complete_signup(draft: SignupApplication, *, password: str, ip: str | None) 
     )
     logger.info("New ISP signed up: %s (%s)", operator.name, operator.slug)
     _send_welcome(draft.email, draft.full_name, operator)
+    platform_alerts.isp_signed_up(operator)
     return operator
 
 

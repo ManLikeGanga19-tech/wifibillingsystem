@@ -172,7 +172,8 @@ services:
       - ./docs-site:/app
       - docs_modules:/app/node_modules
     ports:
-      - "4700:4700"
+      # Host 4750: the portal already owns 4700 on the host. Inside the container it is 4700.
+      - "4750:4700"
 
 volumes:
   pgdata:

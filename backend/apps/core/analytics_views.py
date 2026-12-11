@@ -15,7 +15,8 @@ from decimal import Decimal
 from django.db.models import Count, DecimalField, Q, Sum, Value
 from django.db.models.functions import Coalesce, TruncDate
 from django.utils import timezone
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiParameter, extend_schema
+from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -535,6 +536,32 @@ class PlatformSearchView(APIView):
             .order_by("-received_at")[: self.LIMIT]
         ]
 
+        # ISP top-ups: an ISP paying US (receipt, phone, till, our request ids)
+        from apps.billing.models import TopUp
+
+        results["topups"] = [
+            {
+                "id": t.id,
+                "tenant": t.operator.slug,
+                "channel": t.channel,
+                "phone": t.phone or (f"till {t.till}" if t.till else ""),
+                "amount": t.amount,
+                "status": t.status,
+                "mpesa_receipt": t.mpesa_receipt,
+                "created_at": t.created_at,
+            }
+            for t in TopUp.objects.select_related("operator")
+            .filter(
+                _not_demo,
+                Q(mpesa_receipt__iexact=q)
+                | Q(phone__icontains=q)
+                | Q(till__iexact=q)
+                | Q(checkout_request_id__iexact=q)
+                | Q(request_ref_id__iexact=q),
+            )
+            .order_by("-created_at")[: self.LIMIT]
+        ]
+
         # Broadband clients (account number, name, phone, pppoe user)
         from apps.pppoe.models import Client
 
@@ -590,3 +617,37 @@ class PlatformSearchView(APIView):
 
         total = sum(len(v) for v in results.values())
         return Response({"q": q, "total": total, "results": results})
+
+
+@extend_schema(
+    responses=OBJECT_RESPONSE,
+    summary="The journey of one payment, step by step",
+    parameters=[
+        OpenApiParameter("kind", str, enum=["hotspot", "c2b", "topup"], required=True),
+        OpenApiParameter("id", int, required=True),
+    ],
+)
+class PlatformPaymentTraceView(APIView):
+    """"I paid and nothing happened": where did the money stop?
+
+    Walks one payment through every record it should have touched (M-Pesa's answer, the
+    wallet, provider verification, the router session or the line, invoices, the receipt
+    SMS) and names the first step that did not complete. Read-only; crosses tenants by
+    design, so platform staff only. Open it from a search hit."""
+
+    permission_classes = [IsPlatformStaff]
+
+    def get(self, request):
+        from apps.payments.trace import KINDS, TraceNotFound, trace
+
+        kind = (request.query_params.get("kind") or "").strip()
+        raw_id = (request.query_params.get("id") or "").strip()
+        if kind not in KINDS or not raw_id.isdigit():
+            return Response(
+                {"detail": f"Give kind ({', '.join(KINDS)}) and a numeric id."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            return Response(trace(kind, int(raw_id)))
+        except TraceNotFound as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)

@@ -22,6 +22,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from apps.core.money import whole_shillings
 from apps.core.permissions import CanManageMoney, RequireTenant, TenantIsOperational
 from apps.core.schema import OBJECT_RESPONSE
 from apps.core.tenancy import acting_tenant
@@ -58,6 +59,8 @@ def _summary(operator) -> dict:
             for b in platform_account.BUNDLES
         ],
         "min_topup": str(platform_account.MIN_TOPUP),
+        # Whether "pay from a business till" (B2B Express Checkout) is switched on.
+        "b2b_enabled": bool(getattr(settings, "DARAJA_B2B_ENABLED", False)),
     }
 
 
@@ -124,7 +127,8 @@ class TopUpSerializer(serializers.Serializer):
     phone = serializers.CharField(max_length=20)
     bundle = serializers.CharField(max_length=20, required=False, allow_blank=True)
     amount = serializers.DecimalField(
-        max_digits=10, decimal_places=2, required=False, allow_null=True
+        max_digits=10, decimal_places=2, required=False, allow_null=True,
+        validators=[whole_shillings],
     )
 
     def validate(self, data):
@@ -175,7 +179,8 @@ class B2BTopUpSerializer(serializers.Serializer):
     till = serializers.CharField(max_length=12)
     bundle = serializers.CharField(max_length=20, required=False, allow_blank=True)
     amount = serializers.DecimalField(
-        max_digits=10, decimal_places=2, required=False, allow_null=True
+        max_digits=10, decimal_places=2, required=False, allow_null=True,
+        validators=[whole_shillings],
     )
 
     def validate(self, data):
@@ -202,6 +207,11 @@ class B2BTopUpView(APIView):
         summary="Top up from a business till (M-Pesa B2B Express Checkout)",
     )
     def post(self, request):
+        if not getattr(settings, "DARAJA_B2B_ENABLED", False):
+            return Response(
+                {"detail": "Paying from a business till is not available yet. Pay by phone."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         s = B2BTopUpSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         try:
@@ -214,6 +224,15 @@ class B2BTopUpView(APIView):
             )
         except TopUpError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        detail = (
+            f"A prompt is on its way to till {row.till}'s nominated phone. Approve "
+            f"KSh {row.amount:,.0f} to WIFI.OS with the operator ID and PIN."
+        )
+        if row.result_desc:  # Daraja gave no clear answer; the prompt may still arrive
+            detail = (
+                "M-Pesa is slow to confirm. If a prompt arrives on the till's nominated "
+                "phone, approve it; this updates when Safaricom answers."
+            )
         return Response(
             {
                 "id": row.id,
@@ -221,10 +240,7 @@ class B2BTopUpView(APIView):
                 "amount": str(row.amount),
                 "credit": str(row.credit),
                 "status": row.status,
-                "detail": (
-                    f"A prompt is on its way to till {row.till}'s nominated phone. Approve "
-                    f"KSh {row.amount:,.0f} to WIFI.OS with the operator ID and PIN."
-                ),
+                "detail": detail,
             }
         )
 
