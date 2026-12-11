@@ -123,7 +123,7 @@ def test_a_payout_may_take_exactly_what_we_hold_and_not_one_shilling_more():
     with pytest.raises(WalletError, match="exceeds"):
         request_payout(
             operator=operator,
-            amount=Decimal("1000.01"),
+            amount=Decimal("1001.00"),
             user=owner_of(operator),
         )
 

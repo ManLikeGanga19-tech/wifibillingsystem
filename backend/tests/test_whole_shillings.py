@@ -143,3 +143,67 @@ def test_custom_topup_must_be_whole_shillings(url, who, amount, no_prompt, setti
     assert resp.status_code == 400, resp.content
     assert "amount" in resp.json()
     assert no_prompt == []
+
+
+@pytest.mark.usefixtures("provider_confirms_instantly")
+class TestWithdrawalsAreWholeShillings:
+    """A withdrawal leaves by M-Pesa B2C (or bank), and B2C sends whole shillings only: the
+    dispatcher sends int(net_amount). A KSh 1,000.75 request would debit 1,000.75 from the
+    wallet but deliver 1,000, losing 75 cents with no record. So cents are refused at the
+    door AND inside request_payout, the only place a payout is created."""
+
+    def _funded(self):
+        from decimal import Decimal
+
+        from apps.billing.services import credit_sale
+
+        from .factories import TransactionFactory
+
+        op = OperatorFactory(slug="whole-wd")
+        op.hotspot_commission_pct = Decimal("0.00")
+        op.save()
+        credit_sale(TransactionFactory(operator=op, amount=Decimal("1000.00")))
+        return op
+
+    def test_service_refuses_cents(self):
+        from decimal import Decimal
+
+        from apps.billing.models import Payout
+        from apps.billing.services import WalletError, request_payout, wallet_balance
+
+        op = self._funded()
+        user = UserFactory(operator=op, is_staff=True, role=Role.TENANT_OWNER)
+        with pytest.raises(WalletError, match="whole shillings"):
+            request_payout(operator=op, amount=Decimal("500.75"), user=user)
+        assert not Payout.objects.filter(operator=op).exists()
+        assert wallet_balance(op) == Decimal("1000.00")
+
+    def test_service_accepts_whole_amount_written_with_zero_cents(self):
+        from decimal import Decimal
+
+        from apps.billing.services import request_payout
+
+        op = self._funded()
+        user = UserFactory(operator=op, is_staff=True, role=Role.TENANT_OWNER)
+        payout = request_payout(operator=op, amount=Decimal("500.00"), user=user)
+        assert payout.amount == Decimal("500.00")
+        assert payout.net_amount == payout.net_amount.to_integral_value()
+
+    def test_withdraw_endpoint_refuses_cents(self):
+        from apps.billing.models import Payout
+
+        from .factories import enrol_mfa, mfa_code
+
+        op = self._funded()
+        user = UserFactory(operator=op, is_staff=True, role=Role.TENANT_OWNER)
+        secret = enrol_mfa(user)
+        c = APIClient()
+        c.force_authenticate(user=user)
+        r = c.post(
+            "/api/v1/billing/payouts/withdraw/",
+            {"amount": "250.50", "mfa_code": mfa_code(secret)},
+            format="json",
+        )
+        assert r.status_code == 400, r.content
+        assert "amount" in r.json()
+        assert not Payout.objects.filter(operator=op).exists()

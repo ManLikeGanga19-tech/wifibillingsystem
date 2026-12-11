@@ -126,7 +126,7 @@ def test_a_payout_is_capped_at_available_after_what_they_owe():
     # 1000 held - 300 owed = 700 available. One shilling more is refused.
     with pytest.raises(WalletError, match="available"):
         request_payout(
-            operator=operator, amount=Decimal("700.01"), user=owner_of(operator),
+            operator=operator, amount=Decimal("701.00"), user=owner_of(operator),
         )
     payout = request_payout(
         operator=operator, amount=Decimal("700.00"), user=owner_of(operator),

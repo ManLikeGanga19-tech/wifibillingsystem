@@ -333,6 +333,11 @@ def request_payout(*, operator, amount: Decimal, user) -> Payout:
     )
 
     amount = Decimal(amount).quantize(Decimal("0.01"))
+    # M-Pesa B2C moves whole shillings and the dispatcher sends int(net_amount): a KSh
+    # 1,000.75 payout would debit 1,000.75 and deliver 1,000. Refuse cents here, the only
+    # place a payout is created, so no caller can strand them.
+    if amount != amount.to_integral_value():
+        raise WalletError("Withdraw in whole shillings (e.g. 1000, not 1000.75).")
     if amount < MINIMUM_PAYOUT:
         raise WalletError(f"Minimum withdrawal is KSh {MINIMUM_PAYOUT}.")
 
