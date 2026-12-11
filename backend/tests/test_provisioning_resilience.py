@@ -31,6 +31,12 @@ from .factories import PlanFactory, RouterFactory, TransactionFactory
 
 pytestmark = pytest.mark.django_db
 
+
+def router_user(tx):
+    """The router login made for this payment's session (phone-<session id>)."""
+    return Session.objects.get(transaction=tx).hotspot_username
+
+
 STK = "/api/v1/payments/stk-push/"
 
 
@@ -184,7 +190,7 @@ class TestPaidButProvisioningFails:
         body = _status(api_client, tx)
         assert body["provisioning"] == "active"
         assert body["session_active"] is True
-        assert body["session"]["hotspot_username"] == tx.phone
+        assert body["session"]["hotspot_username"] == router_user(tx)
 
     def test_a_pending_payment_reports_pending_not_connecting(self, api_client):
         tx = TransactionFactory()  # never paid
@@ -218,7 +224,7 @@ class TestRecovery:
 
         body = _status(api_client, tx)
         assert body["provisioning"] == "active"
-        assert ("activate", tx.phone) in DummyAdapter.calls
+        assert ("activate", router_user(tx)) in DummyAdapter.calls
 
     def test_retry_before_payment_is_refused(self, api_client):
         tx = TransactionFactory()  # not paid
@@ -259,7 +265,7 @@ class TestRecovery:
 
         session.refresh_from_db()
         assert session.status == Session.Status.ACTIVE
-        assert ("activate", tx.phone) in DummyAdapter.calls
+        assert ("activate", router_user(tx)) in DummyAdapter.calls
 
     def test_beat_leaves_expired_windows_alone(self):
         """Don't silently connect someone whose paid time already elapsed while they
