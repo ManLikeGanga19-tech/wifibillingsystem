@@ -133,7 +133,10 @@ def no_prompt(monkeypatch):
     [("/api/v1/billing/topup/", "phone"), ("/api/v1/billing/topup/b2b/", "till")],
 )
 @pytest.mark.parametrize("amount", ["100.50", "0", "0.40"])
-def test_custom_topup_must_be_whole_shillings(url, who, amount, no_prompt):
+def test_custom_topup_must_be_whole_shillings(url, who, amount, no_prompt, settings):
+    # Paying from a till is behind DARAJA_B2B_ENABLED (off by default); switch it on so the
+    # till endpoint reaches the amount check instead of refusing at the flag.
+    settings.DARAJA_B2B_ENABLED = True
     op = OperatorFactory()
     body = {"amount": amount, who: "254700000001" if who == "phone" else "123456"}
     resp = owner(op).post(url, body, format="json")
