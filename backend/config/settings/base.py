@@ -542,6 +542,8 @@ if EMAIL_USE_SSL:
 # accepts the TCP connection and then stalls pins a gunicorn worker indefinitely.
 EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT", "15"))
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "billing@wifios.local")
+# Who at Danamo hears about new ISPs (signup + first go-live). Comma-separated; blank = off.
+PLATFORM_ALERT_EMAILS = os.getenv("PLATFORM_ALERT_EMAILS", "")
 
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "Africa/Nairobi"
