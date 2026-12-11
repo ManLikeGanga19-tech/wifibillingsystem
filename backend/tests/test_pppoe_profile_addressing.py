@@ -8,6 +8,7 @@ mocked RouterOS REST surface (no real router needed).
 """
 
 import json
+from types import SimpleNamespace
 
 import httpx
 
@@ -21,7 +22,8 @@ class _Plan:
 
 def _adapter_with(monkeypatch, handler) -> MikroTikRestAdapter:
     """A MikroTikRestAdapter whose HTTP client talks to `handler`, not a real router."""
-    adapter = MikroTikRestAdapter(router=object())
+    # A bare router stand-in: fair share off, so plan pushes carry no parent queue.
+    adapter = MikroTikRestAdapter(router=SimpleNamespace(fair_share_active=False))
     monkeypatch.setattr(
         adapter,
         "_client",

@@ -407,6 +407,20 @@ def heal_pppoe_mss_clamps():
     return healed
 
 
+@shared_task(bind=True, **RETRY_KWARGS)
+def apply_fair_share(self, router_id: int):
+    """Push a router's fair-share switch (or a new uplink speed) to the device. Retried with
+    backoff — a router that is offline right now gets it when it is back, and the hourly heal
+    re-asserts it regardless."""
+    from .adapters import get_adapter
+    from .models import Router
+
+    router = Router.objects.filter(pk=router_id, is_active=True).first()
+    if router is None:
+        return "gone"
+    return get_adapter(router).ensure_fair_share().message
+
+
 @shared_task
 def heal_router_enforcement():
     """Hourly: re-assert the router-wide pieces that billing depends on — the PPPoE MSS clamp
@@ -444,6 +458,11 @@ def heal_router_enforcement():
                 result = ensure_suspend_enforcement(router)
                 if result.raw.get("notes"):
                     logger.warning("walled garden on %s: %s", router.name, result.message)
+            # Fair share: re-create a hand-deleted parent and re-attach any profile made since
+            # (e.g. a plan added on the router by hand). Only when switched on — "off" was
+            # already applied when the ISP flipped it, and re-running it hourly buys nothing.
+            if router.fair_share_active:
+                get_adapter(router).ensure_fair_share()
             healed += 1
         except Exception:
             logger.warning("enforcement heal: %s unreachable", router.name)

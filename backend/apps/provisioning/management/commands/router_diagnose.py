@@ -57,6 +57,7 @@ class Command(BaseCommand):
             self._diagnose(r, uplink=options.get("uplink"))
 
     def _diagnose(self, router, *, uplink):
+        uplink = uplink or router.uplink_mbps  # --uplink overrides the router's saved line
         from apps.pppoe.models import Client
 
         self.stdout.write(self.style.HTTP_INFO(
@@ -132,6 +133,30 @@ class Command(BaseCommand):
                 )
             else:
                 self.stdout.write(msg)
+            # Burst: every customer bursting at once. Few clients can still out-pull a small
+            # line this way — the case the base-speed ratio above misses.
+            burst_mbps = sum(
+                max(c.plan.burst_download_kbps or 0, c.plan.download_kbps or 0)
+                for c in active.select_related("plan")
+            ) / 1000
+            if burst_mbps > sold_down_mbps:
+                self.stdout.write(
+                    f"  at burst: {burst_mbps:.0f} Mbps vs {uplink:.0f} Mbps = "
+                    f"{burst_mbps / uplink:.2f}×"
+                )
+            if burst_mbps > uplink and not router.fair_share_active:
+                hits.append(
+                    f"Bursting customers can ask for {burst_mbps:.0f} Mbps on a {uplink:.0f} "
+                    "Mbps line — the provider's gear becomes the bottleneck and everyone lags. "
+                    "Turn on Fair-share uplink for this router (Edit router)."
+                )
+            if router.fair_share_enabled:
+                present = diag.fair_share_queue_present
+                state = "present" if present else ("MISSING" if present is False else "?")
+                self.stdout.write(
+                    f"  fair-share uplink: ON, cap {router.fair_share_limit_kbps or 0} kbps, "
+                    f"parent queue {state}"
+                )
         else:
             self.stdout.write("    (pass --uplink <Mbps> for the oversubscription ratio)")
 

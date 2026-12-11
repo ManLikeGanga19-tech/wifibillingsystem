@@ -104,6 +104,13 @@ class DummyAdapter(ProvisioningAdapter):
         DummyAdapter.calls.append(("mss_clamp", self.router.pk))
         return ProvisionResult(ok=True, message="mss clamp ensured")
 
+    def ensure_fair_share(self) -> ProvisionResult:
+        DummyAdapter.calls.append(
+            ("fair_share", self.router.pk, self.router.fair_share_active,
+             self.router.fair_share_limit_kbps)
+        )
+        return ProvisionResult(ok=True, message="fair share ensured")
+
     def get_speed_diagnostics(self) -> SpeedDiagnostics:
         return SpeedDiagnostics(
             reachable=True,
