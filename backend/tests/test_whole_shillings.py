@@ -133,7 +133,10 @@ def no_prompt(monkeypatch):
     [("/api/v1/billing/topup/", "phone"), ("/api/v1/billing/topup/b2b/", "till")],
 )
 @pytest.mark.parametrize("amount", ["100.50", "0", "0.40"])
-def test_custom_topup_must_be_whole_shillings(url, who, amount, no_prompt):
+def test_custom_topup_must_be_whole_shillings(url, who, amount, no_prompt, settings):
+    # Till top-ups are hidden until B2B is switched on (#73); turn it on so the amount
+    # check is what refuses the request, not the "not available yet" gate.
+    settings.DARAJA_B2B_ENABLED = True
     op = OperatorFactory()
     body = {"amount": amount, who: "254700000001" if who == "phone" else "123456"}
     resp = owner(op).post(url, body, format="json")
