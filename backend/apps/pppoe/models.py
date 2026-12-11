@@ -10,6 +10,7 @@ import secrets
 from datetime import timedelta
 
 from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 
@@ -199,7 +200,12 @@ class Client(OperatorOwnedModel):
     # ClientLifecycleEvent log so the common "how long in this state" question is one column,
     # not a subquery.
     status_changed_at = models.DateTimeField(null=True, blank=True, db_index=True)
-    billing_day = models.PositiveSmallIntegerField(default=1, help_text="Day of month, 1-28")
+    # 1-28 so it exists in every month (a 29-31 day never comes round in February).
+    billing_day = models.PositiveSmallIntegerField(
+        default=1,
+        validators=[MinValueValidator(1), MaxValueValidator(28)],
+        help_text="Day of month, 1-28",
+    )
     balance = models.DecimalField(
         max_digits=12,
         decimal_places=2,
