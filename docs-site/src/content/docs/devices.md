@@ -37,8 +37,33 @@ Give a router a location and it appears on the **[map](/map/)**, coloured by sta
 **Edit router** lets you set:
 
 - **WAN uplink (Mbps)**: the site's internet capacity. WIFI.OS compares it with the speed you've sold on that router and warns you when the site is oversold.
+- **Fair-share uplink**: shares the line fairly when it's full. See below.
 - **Static-IP subnets**: the ranges your static-IP customers use, so nobody can take a spare address for free. See **[Static-IP clients](/pppoe/#static-ip-clients)**.
 - The site's **location** on the map.
+
+### Fair-share uplink
+
+When everyone on a site is online at once, they can ask for more speed than the line has. Without fair-share, your internet provider's equipment decides who loses out, and every customer lags.
+
+With **Fair-share uplink** on, the router caps all your customers together just below your line speed (93% of it, so 27.9 Mbps on a 30 Mbps line) and shares that fairly between them. When the line is full, customers slow down a little instead of losing packets, and pages keep loading.
+
+To turn it on:
+
+1. Go to **Devices → MikroTik**.
+2. Click the pencil (**Edit router**) on the router's row.
+3. Fill in **WAN uplink (Mbps)**. The switch stays greyed out until you do, because the cap is worked out from it.
+4. Tick **Fair-share uplink** and save.
+
+Good to know:
+
+- It's off for every router until you turn it on.
+- Each customer's plan speed still applies. Fair-share only decides who gets what when the line is full.
+- Customers already online join the shared cap the next time they reconnect.
+- If you change the uplink speed, the cap follows it.
+- WIFI.OS checks the router every hour and puts the setting back if someone changes it on the router.
+- **Diagnose** shows whether fair-share is on and in place, and suggests turning it on when a site is oversold.
+
+Fair-share can't create speed you don't have. If a site is busy most of the day, it needs a faster line.
 
 ### Customers say it's slow?
 
