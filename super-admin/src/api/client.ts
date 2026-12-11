@@ -434,6 +434,78 @@ export interface JobsReport {
   failures_24h: number;
 }
 
+export type MsgChannel = 'sms' | 'email' | 'whatsapp';
+export type MsgCause =
+  | 'no_balance'
+  | 'gateway_credit'
+  | 'recipient'
+  | 'auth'
+  | 'not_connected'
+  | 'gateway'
+  | 'other';
+export type MsgFault = 'platform' | 'isp' | 'data' | '';
+
+export interface MsgGateway {
+  own: boolean;
+  label: string;
+}
+
+export interface MsgRow {
+  id: number;
+  operator: { id: number; slug: string; name: string };
+  channel: MsgChannel;
+  category: string;
+  campaign_id: number | null;
+  recipient: string;
+  subject: string;
+  body: string;
+  status: 'queued' | 'sent' | 'failed';
+  stuck: boolean;
+  retrying: boolean;
+  error: string;
+  cause: MsgCause | '';
+  fault: MsgFault;
+  provider_ref: string;
+  created_at: string;
+  sent_at: string | null;
+  can_resend: boolean;
+  resend_blocker: string;
+}
+
+export interface MessagesReport {
+  window_hours: number;
+  since: string;
+  stuck_minutes: number;
+  channels: { channel: MsgChannel; sent: number; failed: number; queued: number; failure_rate: number | null }[];
+  stuck: number;
+  retrying: number;
+  causes: { cause: MsgCause; label: string; hint: string; count: number }[];
+  errors: { error: string; cause: MsgCause; count: number; operators: number; last_at: string }[];
+  operators: {
+    id: number;
+    slug: string;
+    name: string;
+    sent: number;
+    failed: number;
+    stuck: number;
+    failure_rate: number | null;
+    gateways: Record<MsgChannel, MsgGateway>;
+    top_error: string;
+    top_cause: MsgCause | '';
+    sms_balance: Money | null;
+  }[];
+  messages: MsgRow[];
+}
+
+export interface MessagesQuery {
+  hours: number;
+  status: 'failed' | 'stuck' | 'retrying' | 'queued' | 'sent' | 'all';
+  channel: string;
+  operator: string;
+  cause: string;
+  q: string;
+}
+
 export interface Health {
   status: HealthState;
   checked_at: string;
@@ -479,6 +551,17 @@ export const api = {
     get<JobsReport>(`/platform/jobs/${task ? `?task=${encodeURIComponent(task)}` : ''}`),
   /** Owner only. Queues one SCHEDULED job now (audited). */
   runJob: (task: string) => post<{ queued: string }>('/platform/jobs/run/', { task }),
+  messages: (f: MessagesQuery) =>
+    get<MessagesReport>(
+      `/platform/messages/?${new URLSearchParams(
+        Object.entries(f)
+          .filter(([, v]) => v !== '')
+          .map(([k, v]) => [k, String(v)]),
+      )}`,
+    ),
+  /** Owner only. Re-queues ONE failed message (audited). */
+  resendMessage: (id: number) =>
+    post<{ id: number; status: string }>(`/platform/messages/${id}/resend/`, {}),
   timeseries: (days: number) =>
     get<{ days: number; series: SeriesPoint[] }>(`/platform/timeseries/?days=${days}`),
   pnl: () => get<Pnl>('/platform/tenant-pnl/'),

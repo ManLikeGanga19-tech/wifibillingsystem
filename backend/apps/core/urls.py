@@ -2,6 +2,7 @@ from django.urls import path
 from rest_framework.routers import SimpleRouter
 
 from apps.assistant.views import PlatformAISettingsView, PlatformDocsGapsView
+from apps.notifications.platform_views import PlatformMessagesView, PlatformResendMessageView
 
 from .analytics_views import (
     PlatformCohortRetentionView,
@@ -120,6 +121,9 @@ urlpatterns = [
     path("platform/health/", PlatformHealthView.as_view(), name="platform-health"),
     path("platform/jobs/", PlatformJobsView.as_view(), name="platform-jobs"),
     path("platform/jobs/run/", PlatformRunJobView.as_view(), name="platform-jobs-run"),
+    path("platform/messages/", PlatformMessagesView.as_view(), name="platform-messages"),
+    path("platform/messages/<int:pk>/resend/", PlatformResendMessageView.as_view(),
+         name="platform-messages-resend"),
     # Impersonation is a recorded act, not a header flip — these are the only doors
     path(
         "platform/impersonation/start/",
