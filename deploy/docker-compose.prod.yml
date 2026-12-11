@@ -41,7 +41,10 @@ x-django: &django
     - /tmp
     # collectstatic (ManifestStaticFilesStorage) writes here on boot; whitenoise then
     # serves it in-process. Writable tmpfs keeps the rest of the FS read-only.
-    - /app/staticfiles
+    # Owned by the app user (uid 10001, see backend/Dockerfile): newer Docker engines mount
+    # tmpfs with the mountpoint's root:755, and collectstatic then crash-loops the api on
+    # "Permission denied: /app/staticfiles" (outage 2026-11-27 after a host reboot).
+    - /app/staticfiles:uid=10001,gid=10001,mode=0755
   security_opt:
     - no-new-privileges:true
 
