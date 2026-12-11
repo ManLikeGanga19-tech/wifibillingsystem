@@ -680,6 +680,18 @@ export const api = {
   /** Owner only. Re-queues ONE failed message (audited). */
   resendMessage: (id: number) =>
     post<{ id: number; status: string }>(`/platform/messages/${id}/resend/`, {}),
+  /** Why can't this person sign in? Phone (any format) or email. */
+  loginLookup: (q: string) =>
+    get<LoginDiagnosis>(`/platform/logins/lookup/?q=${encodeURIComponent(q)}`),
+  /** Recent sign-in attempts across every ISP. */
+  loginFeed: (hours: number, outcome: string) =>
+    get<LoginFeed>(`/platform/logins/?hours=${hours}&outcome=${encodeURIComponent(outcome)}`),
+  /** Owner only, reason required, audited. */
+  loginAction: (userId: number, action: LoginAction, reason: string) =>
+    post<{ detail: string; temporary_password?: string }>(
+      `/platform/logins/users/${userId}/${action}/`,
+      { reason },
+    ),
   timeseries: (days: number) =>
     get<{ days: number; series: SeriesPoint[] }>(`/platform/timeseries/?days=${days}`),
   pnl: () => get<Pnl>('/platform/tenant-pnl/'),
@@ -855,3 +867,82 @@ export const dt = (iso: string | null): string =>
 
 export const day = (iso: string): string =>
   new Date(iso).toLocaleDateString('en-KE', { month: 'short', day: 'numeric' });
+
+// ---- login troubleshooting --------------------------------------------------------------
+
+export type LoginAction =
+  | 'clear-lockout'
+  | 'revoke-sessions'
+  | 'reactivate'
+  | 'temp-password'
+  | 'send-reset-link';
+
+export type LoginOutcome =
+  | 'success'
+  | 'wrong_password'
+  | 'unknown_account'
+  | 'inactive_account'
+  | 'locked_out'
+  | 'reset_requested'
+  | 'reset_completed';
+
+export interface LoginAttemptRow {
+  id: number;
+  at: string;
+  identifier: string;
+  outcome: LoginOutcome;
+  outcome_label: string;
+  failed: boolean;
+  channel: 'console' | 'token';
+  ip: string | null;
+  user_agent: string;
+  host: string;
+  user_id: number | null;
+  operator: string | null;
+}
+
+export interface LoginFinding {
+  level: 'error' | 'warn' | 'info' | 'ok';
+  code: string;
+  text: string;
+}
+
+export interface LoginLockout {
+  failures: number;
+  threshold: number;
+  locked: boolean;
+  seconds_left: number | null;
+}
+
+export interface LoginDiagnosis {
+  query: string;
+  identifier: string;
+  account: null | {
+    id: number;
+    name: string;
+    phone: string;
+    email: string;
+    role: string;
+    role_label: string;
+    is_active: boolean;
+    is_platform_staff: boolean;
+    must_change_password: boolean;
+    mfa_enrolled: boolean;
+    last_login: string | null;
+    date_joined: string;
+    operator: null | { id: number; name: string; slug: string; status: string; is_active: boolean };
+    console_url: string;
+    manageable: boolean;
+  };
+  lockout: LoginLockout;
+  findings: LoginFinding[];
+  attempts: LoginAttemptRow[];
+}
+
+export interface LoginFeed {
+  hours: number;
+  totals: { attempts: number; failed: number; succeeded: number };
+  top_identifiers: { identifier: string; n: number }[];
+  top_ips: { ip: string; n: number; accounts: number }[];
+  attempts: LoginAttemptRow[];
+}

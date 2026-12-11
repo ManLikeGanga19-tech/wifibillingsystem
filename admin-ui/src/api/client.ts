@@ -48,11 +48,37 @@ export async function login(phone: string, password: string): Promise<void> {
     body: JSON.stringify({ phone, password }),
   });
   if (!resp.ok) {
-    throw new Error(
-      resp.status === 401 ? 'Wrong phone/email or password.' : `Login failed (HTTP ${resp.status})`
-    );
+    if (resp.status === 401) throw new Error('Wrong phone/email or password.');
+    // A lockout (or the per-IP throttle) explains itself and says when to retry: show that,
+    // not a bare status code.
+    const detail = await resp.json().then((b) => b?.detail).catch(() => '');
+    throw new Error(detail || `Login failed (HTTP ${resp.status})`);
   }
   // Nothing to store — the cookies are already set.
+}
+
+/** "Forgot password": the server answers the same whether or not the account exists. */
+export async function requestPasswordReset(identifier: string): Promise<string> {
+  const resp = await fetch(`${BASE}/api/v1/auth/password-reset/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ identifier }),
+  });
+  const body = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error(body?.detail || `Could not send the link (HTTP ${resp.status})`);
+  return body.detail;
+}
+
+/** Choose a new password with the token from a reset link. */
+export async function confirmPasswordReset(token: string, newPassword: string): Promise<string> {
+  const resp = await fetch(`${BASE}/api/v1/auth/password-reset/confirm/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, new_password: newPassword }),
+  });
+  const body = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error(body?.detail || `Could not reset the password (HTTP ${resp.status})`);
+  return body.detail;
 }
 
 export async function logout(): Promise<void> {

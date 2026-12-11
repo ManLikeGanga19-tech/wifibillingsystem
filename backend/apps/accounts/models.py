@@ -255,3 +255,50 @@ class Subscriber(models.Model):
 # Django only discovers models imported from models.py. The string reference to
 # "accounts.User" inside them keeps this from being circular.
 from .mfa import MfaDevice, RecoveryCode  # noqa: E402,F401
+
+
+class LoginAttempt(models.Model):
+    """One sign-in attempt, kept 30 days so platform support can answer "I can't log in"
+    without guessing. The person at the login box always gets the same vague message (we
+    never tell an attacker which half was wrong); THIS row records the real reason, and
+    only platform staff can read it.
+
+    Not tenant-owned: an attempt for an unknown identifier has no ISP, and the feed is
+    platform-wide by design. `operator` is the matched account's ISP, when there is one.
+    """
+
+    class Outcome(models.TextChoices):
+        SUCCESS = "success", "Signed in"
+        WRONG_PASSWORD = "wrong_password", "Wrong password"
+        UNKNOWN_ACCOUNT = "unknown_account", "No such account"
+        INACTIVE_ACCOUNT = "inactive_account", "Account deactivated"
+        LOCKED_OUT = "locked_out", "Locked out (too many failures)"
+        RESET_REQUESTED = "reset_requested", "Password reset requested"
+        RESET_COMPLETED = "reset_completed", "Password reset completed"
+
+    FAILURES = ("wrong_password", "unknown_account", "inactive_account", "locked_out")
+
+    at = models.DateTimeField(default=timezone.now, db_index=True)
+    #: What the login box resolved to (a normalised phone, or the email as typed when it
+    #: matched nobody). Lower-cased, so lookups don't depend on how they capitalised it.
+    identifier = models.CharField(max_length=254, db_index=True)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="login_attempts",
+    )
+    operator = models.ForeignKey(
+        Operator, null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+    )
+    outcome = models.CharField(max_length=20, choices=Outcome.choices, db_index=True)
+    #: "console" (cookie login) or "token" (the bearer endpoint scripts use).
+    channel = models.CharField(max_length=10, default="console")
+    ip = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.CharField(max_length=255, blank=True)
+    host = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        ordering = ["-at"]
+        indexes = [models.Index(fields=["user", "-at"]), models.Index(fields=["outcome", "-at"])]
+
+    def __str__(self):
+        return f"{self.identifier} {self.outcome} @ {self.at:%Y-%m-%d %H:%M}"

@@ -157,6 +157,9 @@ REST_FRAMEWORK = {
         # an attacker spraying one password across every account walks straight past an
         # account limit. You need both.
         "login": "10/min",
+        # "Forgot password" sends email. Per-IP here; each account also gets at most one
+        # mail per 2 minutes (accounts.password_reset.REQUEST_COOLDOWN_SECONDS).
+        "password-reset": "5/min",
         "stk-push": "10/min",
         "voucher-redeem": "15/min",
         # A technician's device streams location every ~45s; allow bursts on movement but bound it
@@ -264,6 +267,11 @@ CELERY_TASK_TIME_LIMIT = 120
 from celery.schedules import crontab  # noqa: E402
 
 CELERY_BEAT_SCHEDULE = {
+    # Login attempts are kept 30 days for "I can't log in" support, then deleted.
+    "prune-login-attempts": {
+        "task": "apps.accounts.tasks.prune_login_attempts",
+        "schedule": crontab(minute=40, hour=3),
+    },
     "sweep-expired-signups": {
         "task": "apps.signup.tasks.sweep_expired_signups",
         "schedule": crontab(minute=15, hour=3),
@@ -599,3 +607,9 @@ LOGGING = {
     },
     "root": {"handlers": ["console"], "level": os.getenv("DJANGO_LOG_LEVEL", "INFO")},
 }
+
+# Password-reset links live 30 minutes. (Django's default is 3 days.)
+PASSWORD_RESET_TIMEOUT = 30 * 60
+# Where reset links point. Blank in production = the account's own console
+# (<slug>.wifios.co.ke). Set it in dev/staging, e.g. http://localhost:4600.
+PASSWORD_RESET_CONSOLE_URL = os.getenv("PASSWORD_RESET_CONSOLE_URL", "")

@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react';
-import { Wifi, Lock, Loader2, Building2, CheckCircle2, Eye, EyeOff } from 'lucide-react';
-import { login, signup, ApiError } from '../api/client';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Wifi, Lock, Loader2, Building2, CheckCircle2, Eye, EyeOff, Mail, KeyRound } from 'lucide-react';
+import { login, signup, ApiError, requestPasswordReset, confirmPasswordReset } from '../api/client';
 
 const inputCls =
   'w-full border border-[#141414] p-2.5 pr-10 text-sm font-mono outline-none focus:bg-[#f8f8f6]';
@@ -49,9 +49,26 @@ function PasswordField({
 }
 
 export default function LoginView({ onLoggedIn }: { onLoggedIn: () => void }) {
-  const [mode, setMode] = useState<'login' | 'signup' | 'signup-done'>('login');
+  const [mode, setMode] = useState<
+    'login' | 'signup' | 'signup-done' | 'forgot' | 'forgot-sent' | 'reset' | 'reset-done'
+  >('login');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  // A reset link lands here as /#reset=<token>. The token rides in the #fragment so it is
+  // never sent to a server or leaked in a Referer; take it, then wipe it from the address
+  // bar so it isn't left in history or on screen.
+  const [resetToken, setResetToken] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  useEffect(() => {
+    const m = window.location.hash.match(/^#reset=(.+)$/);
+    if (m) {
+      setResetToken(decodeURIComponent(m[1]));
+      setMode('reset');
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  }, []);
 
   // login fields
   const [phone, setPhone] = useState('');
@@ -79,6 +96,39 @@ export default function LoginView({ onLoggedIn }: { onLoggedIn: () => void }) {
       onLoggedIn();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');
+      setBusy(false);
+    }
+  };
+
+  const doForgot = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      setNotice(await requestPasswordReset(phone.trim()));
+      setMode('forgot-sent');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not send the link');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doReset = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      setNotice(await confirmPasswordReset(resetToken, newPassword));
+      setResetToken('');
+      setNewPassword('');
+      setPassword('');
+      setMode('reset-done');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not reset the password');
+    } finally {
       setBusy(false);
     }
   };
@@ -118,12 +168,69 @@ export default function LoginView({ onLoggedIn }: { onLoggedIn: () => void }) {
           <div>
             <h1 className="font-bold text-lg font-mono tracking-tighter uppercase leading-none">WIFI.OS</h1>
             <p className="text-xs text-[#141414]/60 font-mono">
-              {mode === 'login' ? 'Operator Console — Sign in' : 'Register your ISP'}
+              {mode === 'login' || mode === 'reset-done'
+                ? 'Operator Console — Sign in'
+                : mode === 'forgot' || mode === 'forgot-sent' || mode === 'reset'
+                  ? 'Reset your password'
+                  : 'Register your ISP'}
             </p>
           </div>
         </div>
 
-        {mode === 'signup-done' ? (
+        {mode === 'forgot' ? (
+          <form onSubmit={doForgot} className="space-y-4">
+            <p className="text-xs text-[#141414]/70 leading-relaxed">
+              Enter the phone or email you sign in with. We'll email a link to the address on
+              your account; it works once, for 30 minutes.
+            </p>
+            <div>
+              <label className={label}>Phone or Email</label>
+              <input type="text" autoComplete="username" autoFocus required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="07XX… or you@company.co.ke" className={input} />
+            </div>
+            {error && <p className="text-xs text-[#B22222] font-mono">{error}</p>}
+            <button type="submit" disabled={busy} className="w-full bg-[#141414] disabled:opacity-40 text-[#E4E3E0] font-bold font-mono uppercase py-3 flex items-center justify-center gap-2 hover:bg-[#228B22] transition cursor-pointer">
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />}
+              {busy ? 'Sending…' : 'Email me a reset link'}
+            </button>
+            <p className="text-[11px] font-mono text-center text-[#141414]/60 leading-relaxed">
+              No email on your account? Ask your ISP owner to reset it from Staff, or contact
+              WIFI.OS support.
+            </p>
+            <p className="text-xs font-mono text-center">
+              <button type="button" onClick={() => { setMode('login'); setError(''); }} className="underline font-bold cursor-pointer">
+                Back to sign in
+              </button>
+            </p>
+          </form>
+        ) : mode === 'forgot-sent' ? (
+          <div className="text-center space-y-3 py-4">
+            <Mail className="h-10 w-10 text-[#228B22] mx-auto" />
+            <p className="text-xs text-[#141414]/70 leading-relaxed">{notice}</p>
+            <button onClick={() => setMode('login')} className="text-xs font-mono underline cursor-pointer">
+              Back to sign in
+            </button>
+          </div>
+        ) : mode === 'reset' ? (
+          <form onSubmit={doReset} className="space-y-4">
+            <p className="text-xs text-[#141414]/70 leading-relaxed">
+              Choose a new password. Every device signed in to your account will be signed out.
+            </p>
+            <div>
+              <label className={label}>New password</label>
+              <PasswordField value={newPassword} onChange={setNewPassword} autoComplete="new-password" minLength={8} />
+            </div>
+            {error && <p className="text-xs text-[#B22222] font-mono leading-snug">{error}</p>}
+            <button type="submit" disabled={busy} className="w-full bg-[#141414] disabled:opacity-40 text-[#E4E3E0] font-bold font-mono uppercase py-3 flex items-center justify-center gap-2 hover:bg-[#228B22] transition cursor-pointer">
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
+              {busy ? 'Saving…' : 'Set new password'}
+            </button>
+            <p className="text-xs font-mono text-center">
+              <button type="button" onClick={() => { setMode('forgot'); setError(''); }} className="underline cursor-pointer">
+                Link expired? Send a new one
+              </button>
+            </p>
+          </form>
+        ) : mode === 'signup-done' ? (
           <div className="text-center space-y-3 py-4">
             <CheckCircle2 className="h-10 w-10 text-[#228B22] mx-auto" />
             <p className="text-sm font-bold">Application received!</p>
@@ -135,8 +242,13 @@ export default function LoginView({ onLoggedIn }: { onLoggedIn: () => void }) {
               Back to sign in
             </button>
           </div>
-        ) : mode === 'login' ? (
+        ) : mode === 'login' || mode === 'reset-done' ? (
           <form onSubmit={doLogin} className="space-y-4">
+            {mode === 'reset-done' && (
+              <p className="text-xs text-[#228B22] font-mono flex items-center gap-1.5">
+                <CheckCircle2 className="h-4 w-4 shrink-0" /> {notice}
+              </p>
+            )}
             <div>
               <label className={label}>Phone or Email</label>
               <input type="text" autoComplete="username" autoFocus required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="07XX… or you@company.co.ke" className={input} />
@@ -144,6 +256,9 @@ export default function LoginView({ onLoggedIn }: { onLoggedIn: () => void }) {
             <div>
               <label className={label}>Password</label>
               <PasswordField value={password} onChange={setPassword} autoComplete="current-password" />
+              <button type="button" onClick={() => { setMode('forgot'); setError(''); }} className="mt-1.5 text-[11px] font-mono underline text-[#141414]/60 hover:text-[#141414] cursor-pointer">
+                Forgot password?
+              </button>
             </div>
             {error && <p className="text-xs text-[#B22222] font-mono">{error}</p>}
             <button type="submit" disabled={busy} className="w-full bg-[#141414] disabled:opacity-40 text-[#E4E3E0] font-bold font-mono uppercase py-3 flex items-center justify-center gap-2 hover:bg-[#228B22] transition cursor-pointer">

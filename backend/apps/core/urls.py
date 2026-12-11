@@ -1,6 +1,11 @@
 from django.urls import path
 from rest_framework.routers import SimpleRouter
 
+from apps.accounts.platform_views import (
+    PlatformLoginActionView,
+    PlatformLoginFeedView,
+    PlatformLoginLookupView,
+)
 from apps.assistant.views import PlatformAISettingsView, PlatformDocsGapsView
 from apps.notifications.platform_views import PlatformMessagesView, PlatformResendMessageView
 
@@ -127,6 +132,11 @@ urlpatterns = [
     path("platform/messages/", PlatformMessagesView.as_view(), name="platform-messages"),
     path("platform/messages/<int:pk>/resend/", PlatformResendMessageView.as_view(),
          name="platform-messages-resend"),
+    path("platform/logins/", PlatformLoginFeedView.as_view(), name="platform-logins"),
+    path("platform/logins/lookup/", PlatformLoginLookupView.as_view(),
+         name="platform-logins-lookup"),
+    path("platform/logins/users/<int:pk>/<slug:action>/", PlatformLoginActionView.as_view(),
+         name="platform-logins-action"),
     # Impersonation is a recorded act, not a header flip — these are the only doors
     path(
         "platform/impersonation/start/",
