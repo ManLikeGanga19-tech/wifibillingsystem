@@ -324,6 +324,79 @@ def test_the_callback_and_the_reconciler_racing_each_other_credit_once(monkeypat
     assert pa.balance(operator) == Decimal("800.00")
 
 
+def _daraja_answers(monkeypatch, topup_mod, answer):
+    """Point the top-up reconciler at a fake Daraja. `answer` is the STK query's JSON, or an
+    exception to raise (what DarajaClient does on Daraja's HTTP 500 'still processing')."""
+
+    class FakeDaraja:
+        def stk_query(self, checkout_request_id):
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+    monkeypatch.setattr(
+        topup_mod.DarajaClient, "for_platform", classmethod(lambda cls: FakeDaraja())
+    )
+
+
+def test_a_topup_the_isp_cancelled_is_failed_not_left_to_time_out(monkeypatch):
+    """1032 is Safaricom's 'Request cancelled by user': a final answer. Treating it as
+    still-pending kept the console spinning until the top-up gave up as a timeout."""
+    from apps.billing import topup as topup_mod
+
+    operator = OperatorFactory(slug="cancelled")
+    drain(operator)
+    row = a_topup(operator, "starter", checkout="ws_CO_cancel")
+    _daraja_answers(
+        monkeypatch, topup_mod, {"ResultCode": "1032", "ResultDesc": "Request cancelled by user"}
+    )
+
+    topup_mod.reconcile(row)
+
+    row.refresh_from_db()
+    assert row.status == TopUp.Status.FAILED
+    assert row.result_desc == "Request cancelled by user"
+    assert pa.balance(operator) == Decimal("0.00")
+
+
+def test_a_topup_still_awaiting_the_pin_stays_pending(monkeypatch):
+    """While the prompt is still on the phone Daraja answers HTTP 500 'being processed',
+    which DarajaClient raises. That, and only that, is 'not decided yet'."""
+    from apps.billing import topup as topup_mod
+    from apps.payments.daraja import DarajaError
+
+    operator = OperatorFactory(slug="waiting")
+    drain(operator)
+    row = a_topup(operator, "starter", checkout="ws_CO_wait")
+    _daraja_answers(monkeypatch, topup_mod, DarajaError("The transaction is being processed"))
+
+    topup_mod.reconcile(row)
+
+    row.refresh_from_db()
+    assert row.status == TopUp.Status.PENDING
+    assert row.reconcile_attempts == 1
+
+
+def test_the_reconcile_sweep_reports_how_many_it_checked(monkeypatch):
+    """The sweep's return value is what gets logged. It used to recount the queryset AFTER
+    settling the rows, so every row it had just resolved dropped out of the count."""
+    from django.utils import timezone
+
+    from apps.billing import topup as topup_mod
+    from apps.billing.tasks import reconcile_pending_topups
+
+    operator = OperatorFactory(slug="sweep")
+    drain(operator)
+    old = timezone.now() - timezone.timedelta(seconds=topup_mod.RECONCILE_AFTER_SECONDS + 60)
+    for i in range(3):
+        row = a_topup(operator, "starter", checkout=f"ws_CO_sweep{i}")
+        TopUp.objects.filter(pk=row.pk).update(created_at=old)
+    _daraja_answers(monkeypatch, topup_mod, {"ResultCode": "0", "ResultDesc": "Success"})
+
+    assert reconcile_pending_topups() == 3
+    assert TopUp.objects.filter(operator=operator, status=TopUp.Status.SUCCESS).count() == 3
+
+
 # --- the API ---------------------------------------------------------------------------
 
 

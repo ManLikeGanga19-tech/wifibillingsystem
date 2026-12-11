@@ -28,6 +28,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Waypoints,
+  Scale,
 } from 'lucide-react';
 
 import { BandwidthProfile, Subscriber, OutboundCampaign } from './types';
@@ -50,6 +51,7 @@ import PlanConfigurator from './components/PlanConfigurator';
 import TransactionsView from './components/TransactionsView';
 import VouchersView from './components/VouchersView';
 import ExpensesView from './components/ExpensesView';
+import ProfitView from './components/ProfitView';
 import MessagesView from './components/MessagesView';
 import EmailsView from './components/EmailsView';
 import MessagingView from './components/MessagingView';
@@ -83,6 +85,7 @@ type TabId =
   | 'payments'
   | 'vouchers'
   | 'expenses'
+  | 'profit'
   | 'messages'
   | 'emails'
   | 'campaigns'
@@ -104,7 +107,7 @@ type TabId =
  *  typing, or a stale link to a renamed page — fall back rather than render blank. */
 const KNOWN_TABS: ReadonlySet<TabId> = new Set<TabId>([
   'dashboard', 'active_users', 'users', 'tickets', 'leads', 'packages', 'payments',
-  'vouchers', 'expenses', 'messages', 'emails', 'campaigns', 'mikrotik', 'equipment',
+  'vouchers', 'expenses', 'profit', 'messages', 'emails', 'campaigns', 'mikrotik', 'equipment',
   'settings', 'wallet', 'reports', 'pppoe_clients', 'pppoe_plans', 'pppoe_invoices',
   'network', 'fibre_plant', 'map', 'team', 'access',
 ]);
@@ -129,6 +132,7 @@ const TAB_CAPABILITY: Record<TabId, Capability | null> = {
   vouchers: 'hotspot.vouchers',
   wallet: 'finance.view',
   expenses: 'finance.view',
+  profit: 'profit.view',
   messages: 'messaging.send',
   emails: 'messaging.send',
   campaigns: 'messaging.send',
@@ -189,6 +193,7 @@ const NAV_GROUPS: { title: string | null; items: NavItem[] }[] = [
       { id: 'vouchers', label: 'Vouchers', icon: TicketIcon, badge: 'vouchers' },
       { id: 'wallet', label: 'Wallet', icon: Wallet },
       { id: 'expenses', label: 'Expenses', icon: Receipt },
+      { id: 'profit', label: 'Profit & Loss', icon: Scale },
     ],
   },
   {
@@ -766,6 +771,7 @@ export default function App() {
             {activeTab === 'payments' && <TransactionsView />}
             {activeTab === 'vouchers' && <VouchersView plans={apiPlans} />}
             {activeTab === 'expenses' && <ExpensesView />}
+            {activeTab === 'profit' && <ProfitView />}
             {activeTab === 'messages' && <MessagesView />}
             {activeTab === 'emails' && <EmailsView />}
             {activeTab === 'campaigns' && <MessagingView />}

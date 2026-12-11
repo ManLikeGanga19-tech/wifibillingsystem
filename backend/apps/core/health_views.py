@@ -24,7 +24,7 @@ from apps.payments.models import C2BPayment, Transaction
 from apps.provisioning.models import Router, Session
 
 from .permissions import IsPlatformStaff
-from .schema import OBJECT_RESPONSE
+from .schema import OBJECT_REQUEST, OBJECT_RESPONSE
 
 OK, WARN, CRIT = "ok", "warn", "crit"
 _RANK = {OK: 0, WARN: 1, CRIT: 2}
@@ -149,6 +149,36 @@ class PlatformHealthView(APIView):
             )
         )
 
+        # --- 4. Scheduled jobs -----------------------------------------------------
+        from .jobs import job_report
+
+        jobs = job_report(now)
+        sched = jobs["scheduler"]
+        checks.append(
+            _check(
+                "scheduler",
+                "Job scheduler",
+                OK if sched["alive"] else CRIT,
+                jobs["counts"]["ok"],
+                "Running scheduled jobs."
+                if sched["alive"]
+                else "No scheduled job has started in the last few minutes. Sweeps, "
+                "suspensions, invoicing, reconciliation and automatic payouts have "
+                "STOPPED. Restart the beat service.",
+            )
+        )
+        bad = jobs["counts"]["failing"] + jobs["counts"]["overdue"]
+        checks.append(
+            _check(
+                "jobs_unhealthy",
+                "Scheduled jobs failing or overdue",
+                CRIT if jobs["counts"]["failing"] else WARN if bad else OK,
+                bad,
+                "A job crashed on its last run, or hasn't run when it should have. "
+                "See the Background jobs panel for the error.",
+            )
+        )
+
         overall = max((c["state"] for c in checks), key=lambda s: _RANK[s])
 
         return Response(
@@ -167,6 +197,7 @@ class PlatformHealthView(APIView):
                     "stale": stale,
                 },
                 "workers": workers,
+                "scheduler": sched,
                 "money": {
                     "stuck_payments": n_stuck_tx,
                     "unmatched_payments": n_unmatched,
@@ -188,3 +219,55 @@ def _ping_workers() -> dict:
         return {"reachable": bool(names), "count": len(names), "names": names}
     except Exception:  # broker down, misconfigured, anything
         return {"reachable": False, "count": 0, "names": []}
+
+
+@extend_schema(responses=OBJECT_RESPONSE, summary="Scheduled jobs and recent task failures")
+class PlatformJobsView(APIView):
+    """Every scheduled background job (last run, next due, last error) and the most recent
+    crashed tasks. Platform staff only."""
+
+    permission_classes = [IsPlatformStaff]
+
+    def get(self, request):
+        from .jobs import job_report
+        from .models import JobFailure
+
+        report = job_report()
+        task = request.query_params.get("task", "")
+        failures = JobFailure.objects.all()
+        if task:
+            failures = failures.filter(task=task)
+        report["failures"] = [
+            {"id": f.id, "task": f.task, "task_id": f.task_id, "args": f.args,
+             "error": f.error, "traceback": f.traceback, "failed_at": f.failed_at}
+            for f in failures[:50]
+        ]
+        report["failures_24h"] = JobFailure.objects.filter(
+            failed_at__gte=timezone.now() - timedelta(hours=24)
+        ).count()
+        return Response(report)
+
+
+class PlatformRunJobView(APIView):
+    """Run one scheduled job now (owner only, audited). Only jobs in the schedule."""
+
+    def get_permissions(self):
+        from .permissions import IsPlatformOwner
+
+        return [IsPlatformOwner()]
+
+    @extend_schema(request=OBJECT_REQUEST, responses=OBJECT_RESPONSE,
+                   summary="Run a scheduled job now")
+    def post(self, request):
+        from .jobs import run_now
+        from .services import audit
+
+        task = str(request.data.get("task", ""))
+        try:
+            result = run_now(task)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=400)
+        except Exception as exc:  # broker down
+            return Response({"detail": f"Could not queue it: {exc}"}, status=503)
+        audit("platform_job_run", actor=request.user, task=task)
+        return Response({"queued": task, "task_id": str(getattr(result, "id", ""))})

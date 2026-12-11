@@ -9,6 +9,12 @@ The **Wallet** is where your money lives between your customers paying and you t
 
 The wallet shows your current balance — money collected and reconciled, ready to withdraw. Because every M-Pesa payment is matched to a customer for you, this figure is real, not an estimate you have to reconcile by hand.
 
+A new payment gets your customer online straight away, but it only becomes **withdrawable** once the payment provider has confirmed it. Until then the wallet shows it as **being confirmed**, usually for a few minutes. See **[Money is confirmed before you can withdraw it](/billing-payments/#money-is-confirmed-before-you-can-withdraw-it)**.
+
+:::note[Your wallet is not your SMS balance]
+The wallet holds money your customers paid **you**. Your **SMS balance** is money you've paid **WIFI.OS** for sending messages, and you top it up separately. See **[Settings → SMS balance](/settings/#sms-balance-and-top-ups)**.
+:::
+
 ## Settlement — where your money goes
 
 Set up your **settlement account** once — the bank or M-Pesa account your payouts land in. This is the destination for everything you withdraw, so you set it carefully and it's protected like any money control.

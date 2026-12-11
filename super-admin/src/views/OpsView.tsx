@@ -1,6 +1,7 @@
 import { AlertOctagon, AlertTriangle, CheckCircle2, Cpu, RadioTower } from 'lucide-react';
 import { api, ksh, num, type HealthCheck, type HealthState } from '../api/client';
 import { ErrorBox, Panel, RefreshBtn, Spinner, Stat, useLoad } from '../components/ui';
+import JobsPanel from './JobsPanel';
 
 /**
  * System health.
@@ -168,6 +169,8 @@ export default function OpsView() {
           </div>
         </Panel>
       </div>
+
+      <JobsPanel />
     </div>
   );
 }

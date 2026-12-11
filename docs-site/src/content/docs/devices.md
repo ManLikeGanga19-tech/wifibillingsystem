@@ -56,6 +56,12 @@ Router credentials are stored encrypted and never shown back in plain text. The 
 
 The **Equipment** screen is your hardware inventory — radios, ONTs, antennas, cabling — so you know what you own, what's deployed, and what's in stock. Track equipment against sites and customers so a fault or an upgrade starts from an accurate picture of what's actually installed.
 
+### What your equipment is worth
+
+Give an item its **Cost (KSh)**, **Bought on** date and **Working life (months)**. Leave the working life blank to use a sensible default for the type (for example 36 months for a router, 48 for an antenna). The list then shows **Worth now**: what the item is still worth after spreading its cost evenly over its working life.
+
+Mark an item faulty or retired and whatever value it had left is written off that month. Put it back into service and it carries on as before. These figures feed **[Profit & Loss](/profit-loss/)**, so a new tower's radios show up as a monthly cost rather than one huge loss in the month you bought them.
+
 ## Next
 
 - The wireless network these serve — **[Network (towers & sectors)](/network/)**

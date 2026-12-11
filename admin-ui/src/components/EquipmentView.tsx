@@ -15,6 +15,12 @@ const STATUS_COLOR: Record<ApiEquipment['status'], 'green' | 'gray' | 'amber' | 
 
 const BLANK = {
   name: '', equipment_type: 'other' as ApiEquipment['equipment_type'], serial_number: '', cost: '',
+  purchase_date: '', useful_life_months: '',
+};
+
+/** Typical working life per type, in months (mirrors Equipment.DEFAULT_LIFE_MONTHS). */
+const DEFAULT_LIFE: Record<ApiEquipment['equipment_type'], number> = {
+  router: 36, antenna: 48, switch: 48, cpe: 24, cable: 60, power: 36, other: 36,
 };
 
 export default function EquipmentView() {
@@ -32,13 +38,20 @@ export default function EquipmentView() {
     setForm({
       name: item.name, equipment_type: item.equipment_type,
       serial_number: item.serial_number, cost: item.cost ? String(item.cost) : '',
+      purchase_date: item.purchase_date ?? '',
+      useful_life_months: item.useful_life_months ? String(item.useful_life_months) : '',
     });
     setShowForm(true);
   };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const body = { ...form, cost: form.cost || null };
+    const body = {
+      ...form,
+      cost: form.cost || null,
+      purchase_date: form.purchase_date || null,
+      useful_life_months: form.useful_life_months ? Number(form.useful_life_months) : null,
+    };
     try {
       if (editing) {
         await api.equipment.update(editing.id, body);
@@ -84,6 +97,17 @@ export default function EquipmentView() {
       render: (i) => <span className="font-mono whitespace-nowrap">{fmtKsh(i.cost)}</span>,
     },
     {
+      header: 'Worth now', className: 'text-right',
+      render: (i) => i.cost ? (
+        <span
+          className="font-mono whitespace-nowrap"
+          title={i.written_off_on ? `Written off ${i.written_off_on}` : `${fmtKsh(i.monthly_depreciation)}/month over ${i.life_months} months`}
+        >
+          {fmtKsh(i.book_value)}
+        </span>
+      ) : <span className="text-[#141414]/40">—</span>,
+    },
+    {
       header: 'Status',
       render: (i) => <Badge color={STATUS_COLOR[i.status]}>{i.status.replace('_', ' ')}</Badge>,
     },
@@ -122,7 +146,7 @@ export default function EquipmentView() {
 
       {showForm && (
         <Panel title={editing ? `Edit ${editing.name}` : 'Add equipment'}>
-          <form onSubmit={submit} className="grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
+          <form onSubmit={submit} className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
             <Field label="Name">
               <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={inputCls} placeholder="e.g. LiteBeam AC" />
             </Field>
@@ -136,6 +160,17 @@ export default function EquipmentView() {
             </Field>
             <Field label="Cost (KSh, optional)">
               <input type="number" min="0" step="0.01" value={form.cost} onChange={(e) => setForm({ ...form, cost: e.target.value })} className={inputCls} />
+            </Field>
+            <Field label="Bought on (blank = today)">
+              <input type="date" value={form.purchase_date} onChange={(e) => setForm({ ...form, purchase_date: e.target.value })} className={inputCls} />
+            </Field>
+            <Field label="Working life (months)">
+              <input
+                type="number" min="1" max="240" value={form.useful_life_months}
+                onChange={(e) => setForm({ ...form, useful_life_months: e.target.value })}
+                className={inputCls}
+                placeholder={`default ${DEFAULT_LIFE[form.equipment_type]}`}
+              />
             </Field>
             <div className="flex gap-2">
               <Btn type="submit" variant="green">Save</Btn>

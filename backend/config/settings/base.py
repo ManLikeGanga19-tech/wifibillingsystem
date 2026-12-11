@@ -270,6 +270,12 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.billing.tasks.reconcile_pending_topups",
         "schedule": 30.0,
     },
+    # B2B (till) top-ups: time out prompts nobody answered, and confirm paid ones with
+    # Daraja Transaction Status, since a USSD push has no query of its own.
+    "sweep-b2b-topups": {
+        "task": "apps.billing.tasks.sweep_b2b_topups",
+        "schedule": 120.0,
+    },
     # Warn before the SMS balance hits zero, not after the receipts have stopped.
     "warn-low-platform-balance": {
         "task": "apps.notifications.tasks.warn_low_platform_balance",
@@ -298,6 +304,12 @@ CELERY_BEAT_SCHEDULE = {
     "charge-ai-pro-fees": {
         "task": "apps.billing.tasks.charge_ai_pro_fees",
         "schedule": crontab(minute=50, hour=0, day_of_month=1),
+    },
+    # Each ISP's running costs (bandwidth contract, rent, salaries) post into Expenses on the 1st.
+    # Daily rather than monthly: idempotent, so a missed run (deploy, outage) catches up next day.
+    "post-recurring-costs": {
+        "task": "apps.ops.tasks.post_recurring_costs",
+        "schedule": crontab(minute=10, hour=0),
     },
     "issue-pppoe-invoices": {
         "task": "apps.pppoe.tasks.issue_due_invoices",
@@ -444,6 +456,11 @@ DARAJA_INITIATOR_NAME = os.getenv("DARAJA_INITIATOR_NAME", "")
 DARAJA_SECURITY_CREDENTIAL = os.getenv("DARAJA_SECURITY_CREDENTIAL", "")
 # Public HTTPS base Safaricom can reach, e.g. https://billing.example.com
 DARAJA_CALLBACK_BASE_URL = os.getenv("DARAJA_CALLBACK_BASE_URL", "https://example.invalid")
+# B2B Express Checkout (an ISP paying us from their business till by USSD prompt).
+# The name the till operator sees on the prompt, and the API path — Safaricom publishes
+# only the sandbox path, so production can be overridden without a code change.
+DARAJA_B2B_PARTNER_NAME = os.getenv("DARAJA_B2B_PARTNER_NAME", "WIFI.OS")
+DARAJA_B2B_CHECKOUT_PATH = os.getenv("DARAJA_B2B_CHECKOUT_PATH", "/v1/ussdpush/get-msisdn")
 # Shared secret embedded in the callback path so random POSTs 404
 DARAJA_CALLBACK_TOKEN = os.getenv("DARAJA_CALLBACK_TOKEN", "dev-callback-token")
 
@@ -524,6 +541,9 @@ DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "billing@wifios.local")
 
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "Africa/Nairobi"
+# Celery beat reads crontab hours in THIS zone. Unset, it defaults to UTC and every
+# schedule ran 3 hours late (the PPPoE suspend sweep "06:30 until evening" ran to 01:30).
+CELERY_TIMEZONE = TIME_ZONE
 USE_I18N = True
 USE_TZ = True
 

@@ -8,9 +8,13 @@ from .report_views import (
     TransactionsCsvView,
 )
 from .topup_views import (
+    B2BTopUpView,
     LowBalanceAlertView,
     PlatformAccountView,
     PlatformInvoicesView,
+    TopUpB2BCallbackView,
+    TopUpB2BStatusResultView,
+    TopUpB2BStatusTimeoutView,
     TopUpCallbackView,
     TopUpStatusView,
     TopUpView,
@@ -33,6 +37,14 @@ urlpatterns = [
     # Its OWN callback — this money flows the other way and must never be mistaken for a
     # subscriber payment.
     path("topup/callback/<str:token>/", TopUpCallbackView.as_view(), name="topup-callback"),
+    # From the ISP's business TILL (B2B Express Checkout), and Daraja's answers about it.
+    path("topup/b2b/", B2BTopUpView.as_view(), name="topup-b2b"),
+    path("topup/b2b/callback/<str:token>/", TopUpB2BCallbackView.as_view(),
+         name="topup-b2b-callback"),
+    path("topup/b2b/status-result/<str:token>/", TopUpB2BStatusResultView.as_view(),
+         name="topup-b2b-status-result"),
+    path("topup/b2b/status-timeout/<str:token>/", TopUpB2BStatusTimeoutView.as_view(),
+         name="topup-b2b-status-timeout"),
     # Reports & exports (tenant-scoped).
     path("reports/revenue/", RevenueSummaryView.as_view(), name="report-revenue"),
     path("reports/transactions.csv", TransactionsCsvView.as_view(), name="export-transactions"),

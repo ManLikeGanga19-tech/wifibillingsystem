@@ -26,6 +26,7 @@ It's the reference a customer types into M-Pesa, so it never changes — even if
 - When they pay (M-Pesa Paybill using their account number), the invoice is settled and the line stays up.
 - If an invoice goes unpaid past its due date, the line is **suspended**. The customer can then reach **only the pay page**, which shows what they owe and how to pay; every other site and app is blocked. The moment they pay, service is **restored** automatically, even if they pay while their router happens to be offline (it is restored as soon as the router is back).
 - You can also **Suspend** or **Restore** a line yourself from its row. A line you suspend by hand stays off until you restore it.
+- A suspended customer's router can still connect, at a very low speed and only to the pay page, so they can pay. While it's connected the console shows them **online**. That's expected: they can't use the internet until they pay.
 
 How the cut-off is enforced on the router: **[No internet without payment](/payment-enforcement/)**.
 
