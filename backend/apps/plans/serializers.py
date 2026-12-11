@@ -1,10 +1,15 @@
 from rest_framework import serializers
 
+from apps.core.money import whole_shillings
+
 from .models import Plan
 
 
 class PlanSerializer(serializers.ModelSerializer):
     duration_seconds = serializers.IntegerField(read_only=True)
+    price = serializers.DecimalField(
+        max_digits=10, decimal_places=2, validators=[whole_shillings]
+    )
 
     class Meta:
         model = Plan

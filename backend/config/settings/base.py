@@ -457,8 +457,12 @@ DARAJA_SECURITY_CREDENTIAL = os.getenv("DARAJA_SECURITY_CREDENTIAL", "")
 # Public HTTPS base Safaricom can reach, e.g. https://billing.example.com
 DARAJA_CALLBACK_BASE_URL = os.getenv("DARAJA_CALLBACK_BASE_URL", "https://example.invalid")
 # B2B Express Checkout (an ISP paying us from their business till by USSD prompt).
-# The name the till operator sees on the prompt, and the API path — Safaricom publishes
-# only the sandbox path, so production can be overridden without a code change.
+# The name the till operator sees on the prompt, and the API path. Safaricom API support
+# confirmed (2026-12-10) production uses the same path on api.safaricom.co.ke; the setting
+# stays so a future change needs no deploy.
+# OFF until Safaricom has enabled B2B Express Checkout on the live paybill: with it off the
+# console hides "Business till" and the endpoint refuses, so no ISP meets a dead button.
+DARAJA_B2B_ENABLED = os.getenv("DARAJA_B2B_ENABLED", "false").lower() == "true"
 DARAJA_B2B_PARTNER_NAME = os.getenv("DARAJA_B2B_PARTNER_NAME", "WIFI.OS")
 DARAJA_B2B_CHECKOUT_PATH = os.getenv("DARAJA_B2B_CHECKOUT_PATH", "/v1/ussdpush/get-msisdn")
 # Shared secret embedded in the callback path so random POSTs 404
@@ -556,6 +560,8 @@ if EMAIL_USE_SSL:
 # accepts the TCP connection and then stalls pins a gunicorn worker indefinitely.
 EMAIL_TIMEOUT = int(os.getenv("EMAIL_TIMEOUT", "15"))
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "billing@wifios.local")
+# Who at Danamo hears about new ISPs (signup + first go-live). Comma-separated; blank = off.
+PLATFORM_ALERT_EMAILS = os.getenv("PLATFORM_ALERT_EMAILS", "")
 
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "Africa/Nairobi"

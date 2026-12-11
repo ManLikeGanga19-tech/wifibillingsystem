@@ -149,6 +149,8 @@ def process_stk_callback(payload: dict) -> Transaction | None:
             logger.warning("Callback for unknown CheckoutRequestID %s", checkout_id)
             return None
         if tx.is_terminal:
+            if _is_late_success(tx, stk):
+                return _upgrade_late_success(tx, stk, payload)
             logger.info("Duplicate callback for %s ignored (status=%s)", checkout_id, tx.status)
             return tx
 
@@ -201,6 +203,71 @@ def process_stk_callback(payload: dict) -> Transaction | None:
             credit_sale(tx, settlement=tx.settlement)
             award_for_transaction(tx)  # loyalty points; idempotent, no-op if programme off
             db_transaction.on_commit(lambda: provision_transaction.delay(tx.id))
+    return tx
+
+
+def _is_late_success(tx: Transaction, stk: dict) -> bool:
+    """A genuine full payment arriving after we gave up on the prompt (TIMEOUT, or FAILED
+    from a stale query). The customer's money is gone either way, so it must still buy
+    what they paid for. Refused when:
+      * the callback is not a success with a receipt and an amount covering the price;
+      * the failure came from a SHORT success callback (it already carries a receipt):
+        an STK push fixes the amount, so a second "full" success can't be genuine;
+      * the provider itself rejected the payment on verification;
+      * the receipt already belongs to another payment (a replayed receipt)."""
+    if tx.status not in (Transaction.Status.FAILED, Transaction.Status.TIMEOUT):
+        return False
+    try:
+        if int(stk.get("ResultCode", -1)) != 0:
+            return False
+    except (TypeError, ValueError):
+        return False
+    meta = _parse_callback_metadata(stk)
+    receipt = str(meta.get("MpesaReceiptNumber", "") or "").strip()[:30]
+    paid = _paid_amount(meta)
+    if not receipt or paid is None or paid < tx.amount:
+        return False
+    if tx.mpesa_receipt or tx.verification_note.startswith("Rejected by provider"):
+        return False
+    if Transaction.objects.filter(mpesa_receipt=receipt).exclude(pk=tx.pk).exists():
+        logger.error("Late callback for tx %s reuses receipt %s; ignored", tx.pk, receipt)
+        return False
+    return True
+
+
+def _upgrade_late_success(tx: Transaction, stk: dict, payload: dict) -> Transaction:
+    """Called inside process_stk_callback's atomic block, with tx row-locked. Same effects
+    as an on-time success: every one of them is idempotent per transaction (one SALE, one
+    loyalty award, one session), so a replayed late callback is harmless. The sale is held
+    until the provider confirms it, exactly like any other callback-credited payment."""
+    from apps.billing.services import credit_sale
+    from apps.billing.tariffs import collection_cost
+    from apps.loyalty.services import award_for_transaction
+    from apps.provisioning.tasks import provision_transaction
+
+    previous = tx.status
+    meta = _parse_callback_metadata(stk)
+    tx.raw_callback = payload
+    tx.callback_received_at = timezone.now()
+    tx.result_code = 0
+    tx.result_desc = f"Paid (callback arrived after {previous})"[:255]
+    tx.mpesa_receipt = str(meta.get("MpesaReceiptNumber", "")).strip()[:30]
+    tx.status = Transaction.Status.SUCCESS
+    tx.platform_cost = collection_cost(tx.amount)
+    tx.save()
+    audit(
+        "mpesa_late_success",
+        operator=tx.operator,
+        target=tx,
+        previous_status=previous,
+        receipt=tx.mpesa_receipt,
+        amount=str(_paid_amount(meta)),
+    )
+    logger.warning("Tx %s upgraded %s -> success by a late callback", tx.pk, previous)
+
+    credit_sale(tx, settlement=tx.settlement)
+    award_for_transaction(tx)
+    db_transaction.on_commit(lambda: provision_transaction.delay(tx.id))
     return tx
 
 

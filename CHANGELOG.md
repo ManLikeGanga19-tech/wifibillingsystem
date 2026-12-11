@@ -9,6 +9,10 @@ the OpenAPI schema (`SPECTACULAR_SETTINGS["VERSION"]`). Bump all of them togethe
 
 ## [Unreleased]
 
+### Changed
+- "Pay from business till" is behind `DARAJA_B2B_ENABLED` (off by default) until Safaricom
+  enables B2B Express Checkout on the live paybill.
+
 ### Added
 - ISPs can pay WIFI.OS from their M-Pesa business till (Daraja B2B Express Checkout): a USSD
   prompt to the till's nominated number, for SMS top-ups and for clearing what they owe (which

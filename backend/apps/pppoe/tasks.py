@@ -30,18 +30,32 @@ def restore_client_task(self, client_id: int):
     restore_client(Client.objects.select_related("router", "operator", "plan").get(pk=client_id))
 
 
+#: Days between an invoice being issued and it falling due (issue_invoice's default).
+INVOICE_GRACE_DAYS = 3
+
+
 @shared_task
-def issue_due_invoices():
-    """Daily: issue this month's invoice for every active client whose billing day
-    is today. Anniversary billing.
+def issue_due_invoices(today=None):
+    """Daily: issue this month's invoice for every active client whose billing day has
+    come. Anniversary billing.
+
+    Catches up: a client whose billing day already passed this month and who has no
+    invoice for that period gets one now. A day the scheduler missed (deploy, outage)
+    would otherwise skip those clients for a whole month. Only clients who already
+    existed on that billing day are caught up: one added on the 15th with billing day 1
+    would not have been billed on the 1st either, and their first invoice is next month.
+    A caught-up invoice gets a full grace period from the day it is actually issued, so
+    nobody is suspended for an invoice they have only just received.
 
     Skips operators who have turned auto-generation OFF — they issue invoices by hand.
     The set of such operators is tiny (it is off by exception), so we resolve it once and
     filter, rather than checking per client."""
-    from .models import Client, PppoeSettings
+    from datetime import datetime, time
+
+    from .models import Client, Invoice, PppoeSettings
     from .services import issue_invoice
 
-    today = timezone.localdate()
+    today = today or timezone.localdate()
     manual = set(
         PppoeSettings.objects.filter(auto_generate_invoices=False).values_list(
             "operator_id", flat=True
@@ -49,13 +63,32 @@ def issue_due_invoices():
     )
     issued = 0
     clients = (
-        Client.objects.filter(status__in=Client.ACTIVE_STATUSES, billing_day=today.day)
+        Client.objects.filter(
+            status__in=Client.ACTIVE_STATUSES,
+            billing_day__gte=1,
+            billing_day__lte=min(today.day, 28),
+        )
         .exclude(operator_id__in=manual)
         .select_related("plan", "operator")
     )
     for client in clients.iterator():
-        if issue_invoice(client, today):
+        period_start = today.replace(day=client.billing_day)
+        # Existed by the end of their billing day (in local time)?
+        day_end = timezone.make_aware(datetime.combine(period_start, time.max))
+        if client.created_at > day_end:
+            continue
+        # Already billed for (part of) this period, including when the ISP moved the
+        # billing day after this month's invoice went out: never bill a month twice.
+        if Invoice.objects.filter(client=client, period_end__gte=period_start).exists():
+            continue
+        late_by = (today - period_start).days
+        if issue_invoice(client, period_start, grace_days=INVOICE_GRACE_DAYS + late_by):
             issued += 1
+            if late_by:
+                logger.warning(
+                    "Caught up PPPoE invoice for client %s (billing day %s, %d day(s) late)",
+                    client.pk, client.billing_day, late_by,
+                )
     if issued:
         logger.info("Issued %d PPPoE invoices", issued)
     return issued

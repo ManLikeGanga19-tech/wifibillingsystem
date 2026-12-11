@@ -412,6 +412,10 @@ export interface ApiRouter {
   is_active: boolean;
   /** WAN uplink capacity in Mbps — powers the oversubscription check. */
   uplink_mbps: number | null;
+  /** Fair-share uplink: one parent queue just under the line, every customer queue under it. */
+  fair_share_enabled: boolean;
+  /** The parent queue's cap (93% of uplink_mbps), server-computed; null without an uplink. */
+  fair_share_limit_kbps: number | null;
   /** CIDRs (one per line) the router's static-IP clients live on. Set = only provisioned
    *  static clients may use them; blank = allow-list off. */
   static_subnets: string;
@@ -437,6 +441,11 @@ export interface RouterDiagnostics {
   notes: string[];
   active_clients: number;
   sold_download_mbps: number;
+  /** Download Mbps if every active client bursts at once (plans without burst count base). */
+  sold_burst_download_mbps?: number;
+  burst_oversubscription_ratio?: number | null;
+  fair_share_enabled?: boolean;
+  fair_share_queue_present?: boolean | null;
   uplink_mbps: number | null;
   oversubscription_ratio: number | null;
 }
@@ -1275,6 +1284,8 @@ export interface PlatformAccount {
   alert_phones: string[];
   bundles: CreditBundle[];
   min_topup: string;
+  /** "Pay from a business till" (B2B Express Checkout) is switched on server-side. */
+  b2b_enabled?: boolean;
 }
 
 export interface PlatformInvoiceLine {

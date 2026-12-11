@@ -25,6 +25,12 @@ from .factories import RouterFactory, TransactionFactory
 pytestmark = pytest.mark.django_db
 
 
+def router_user(tx):
+    """The router login made for this payment's session (phone-<session id>)."""
+    return Session.objects.get(transaction=tx).hotspot_username
+
+
+
 def _age(tx, seconds):
     """Backdate a transaction so the reconcile cutoff sees it (or not)."""
     Transaction.objects.filter(pk=tx.pk).update(
@@ -69,7 +75,7 @@ class TestFastEnoughToMatter:
         # money is confirmed but the phone still has no internet.
         session = Session.objects.get(transaction=tx)
         assert session.status == Session.Status.ACTIVE
-        assert ("activate", tx.phone) in DummyAdapter.calls
+        assert ("activate", router_user(tx)) in DummyAdapter.calls
 
     def test_a_too_fresh_payment_is_left_alone(self, mocker):
         """Don't query a prompt the customer may still be entering their PIN into."""

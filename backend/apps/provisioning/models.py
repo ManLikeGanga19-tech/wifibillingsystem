@@ -69,6 +69,21 @@ class Router(OperatorOwnedModel):
         null=True, blank=True,
         help_text="WAN uplink capacity in Mbps (for the oversubscription check)",
     )
+    # Fair-share uplink: one parent /queue/simple capped just under the WAN line, with every
+    # customer's per-user queue (PPPoE + hotspot dynamic queues, static queues) as its child.
+    # The router — not the upstream provider's gear — becomes the bottleneck, so when the line
+    # fills, the RB shares it fairly and latency stays low instead of everyone lagging behind
+    # the provider's buffer. OPT-IN per router: it reshapes the ISP's queue tree, so it is
+    # never turned on for them. Requires uplink_mbps (the cap is derived from it).
+    fair_share_enabled = models.BooleanField(
+        default=False,
+        help_text="Share the WAN uplink fairly through one parent queue (needs uplink_mbps)",
+    )
+
+    #: Name of the parent queue on the router — fixed so the hourly heal can find it.
+    FAIR_SHARE_QUEUE = "wifios-uplink"
+    #: Cap as a share of the line: just under it, so the router's queue fills first.
+    FAIR_SHARE_HEADROOM = 0.93
 
     # Which captive-portal address this router is actually sending customers to, and when
     # we last confirmed it. After a subdomain change these say, per router, whether the
@@ -148,6 +163,23 @@ class Router(OperatorOwnedModel):
         fresh = max(180, int(getattr(settings, "WG_KEEPALIVE_SECONDS", 25)) * 8)
         age = (timezone.now() - self.wg_last_handshake_at).total_seconds()
         return "up" if age <= fresh else "stale"
+
+    @property
+    def fair_share_active(self) -> bool:
+        """Switched on AND has a line speed to derive the cap from."""
+        return bool(self.fair_share_enabled and self.uplink_mbps)
+
+    @property
+    def fair_share_limit_kbps(self) -> int | None:
+        """The parent queue's cap: FAIR_SHARE_HEADROOM of the WAN line (30 Mbps -> 27,900k)."""
+        if not self.uplink_mbps:
+            return None
+        return int(self.uplink_mbps * 1000 * self.FAIR_SHARE_HEADROOM)
+
+    @property
+    def parent_queue(self) -> str:
+        """What a customer queue/profile on this router should name as its parent."""
+        return self.FAIR_SHARE_QUEUE if self.fair_share_active else "none"
 
     @property
     def static_networks(self) -> list:

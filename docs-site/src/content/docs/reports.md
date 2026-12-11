@@ -12,6 +12,8 @@ The **Reports** screen turns your day-to-day activity into the numbers you run t
 - **Growth** — new customers, active subscribers, and recurring revenue (MRR) over time.
 - **Churn & retention** — who's leaving and who's staying (see **[Churn & retention](/churn/)**).
 
+For profit rather than takings (revenue against bandwidth, rent, salaries, fees and equipment, for the whole company or one site), see **[Profit & Loss](/profit-loss/)**.
+
 ## Choosing a period
 
 Pick a date range — this month, last month, a custom span — and every figure recalculates for that window. Compare periods to see whether a change (a new plan, a price move, a marketing push) actually moved the numbers.

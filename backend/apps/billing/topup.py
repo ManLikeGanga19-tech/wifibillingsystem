@@ -12,8 +12,10 @@ reconciler racing each other is a no-op rather than a double credit.
 """
 
 import logging
+import re
 from decimal import Decimal
 
+import httpx
 from django.db import transaction as db_transaction
 from django.utils import timezone
 
@@ -319,9 +321,17 @@ def initiate_b2b(*, operator, till: str, bundle_id: str = "", amount=None, user=
             request_ref_id=topup.request_ref_id,
             callback_path=_b2b_path("callback"),
         )
-    except DarajaError as exc:
-        topup.delete()
-        raise TopUpError(f"M-Pesa did not accept the request: {exc}") from exc
+    except (DarajaError, httpx.HTTPError) as exc:
+        if _outcome_unknown(exc):
+            # A timeout or a 5xx is "no answer", not "refused": the prompt may still have
+            # gone out. Keep the row PENDING with its RequestRefID so a late callback still
+            # credits; the B2B timeout sweep closes it if nothing ever comes.
+            logger.warning("B2B top-up %s: no clear answer from Daraja: %s", topup.pk, exc)
+            topup.result_desc = "M-Pesa did not confirm the prompt was sent; waiting."[:200]
+            topup.save(update_fields=["result_desc", "updated_at"])
+        else:
+            topup.delete()
+            raise TopUpError(f"M-Pesa did not accept the request: {exc}") from exc
 
     audit(
         "platform_topup_started",
@@ -334,6 +344,18 @@ def initiate_b2b(*, operator, till: str, bundle_id: str = "", amount=None, user=
         till=till,
     )
     return topup
+
+
+_SERVER_ERROR = re.compile(r"failed \(5\d\d\)")
+
+
+def _outcome_unknown(exc: Exception) -> bool:
+    """True when Daraja may have acted without telling us: a network error/timeout, or a 5xx
+    from its gateway (e.g. 504 TARGET_READ_TIMEOUT). A 4xx, a refused token or a non-zero
+    response code is a clear refusal: nothing was sent."""
+    if isinstance(exc, httpx.HTTPError):
+        return True
+    return bool(_SERVER_ERROR.search(str(exc)))
 
 
 def _field(payload: dict, *names):

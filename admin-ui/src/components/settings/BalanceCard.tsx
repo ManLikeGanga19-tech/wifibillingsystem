@@ -283,26 +283,28 @@ function TopUpModal({
               </Field>
             )}
 
-            <div className="mt-4 flex gap-2 text-xs">
-              {(
-                [
-                  ['phone', 'M-Pesa phone'],
-                  ['till', 'Business till'],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  onClick={() => setVia(id)}
-                  className={`border px-3 py-1.5 font-mono uppercase ${
-                    via === id
-                      ? 'border-[#141414] bg-[#141414] text-[#E4E3E0]'
-                      : 'border-[#141414]/25 bg-white hover:border-[#141414]'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            {account.b2b_enabled && (
+              <div className="mt-4 flex gap-2 text-xs">
+                {(
+                  [
+                    ['phone', 'M-Pesa phone'],
+                    ['till', 'Business till'],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    onClick={() => setVia(id)}
+                    className={`border px-3 py-1.5 font-mono uppercase ${
+                      via === id
+                        ? 'border-[#141414] bg-[#141414] text-[#E4E3E0]'
+                        : 'border-[#141414]/25 bg-white hover:border-[#141414]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {via === 'phone' ? (
               <Field label="M-Pesa number to charge" className="mt-3">

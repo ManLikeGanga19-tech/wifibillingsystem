@@ -15,6 +15,12 @@ from .factories import RouterFactory, TransactionFactory
 pytestmark = pytest.mark.django_db
 
 
+def router_user(tx):
+    """The router login made for this payment's session (phone-<session id>)."""
+    return Session.objects.get(transaction=tx).hotspot_username
+
+
+
 def callback_payload(checkout_id, result_code=0, receipt="NLJ7RT61SV", amount=30):
     stk = {
         "MerchantRequestID": "29115-34620561-1",
@@ -59,7 +65,7 @@ class TestCallbackIdempotency:
         # Celery eager mode: session was created and activated on the dummy router
         session = Session.objects.get(transaction=tx)
         assert session.status == Session.Status.ACTIVE
-        assert ("activate", tx.phone) in DummyAdapter.calls
+        assert ("activate", router_user(tx)) in DummyAdapter.calls
 
     def test_duplicate_callback_is_noop(
         self, api_client, django_capture_on_commit_callbacks
@@ -76,7 +82,7 @@ class TestCallbackIdempotency:
         assert tx.status == Transaction.Status.SUCCESS
         assert Session.objects.filter(transaction=tx).count() == 1
         # activate called exactly once despite three callbacks
-        assert DummyAdapter.calls.count(("activate", tx.phone)) == 1
+        assert DummyAdapter.calls.count(("activate", router_user(tx))) == 1
 
     def test_failure_after_success_does_not_downgrade(self, api_client):
         router = RouterFactory()

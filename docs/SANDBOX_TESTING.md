@@ -40,7 +40,8 @@ status poll returns `"status": "success", "session_active": true`.
 
 ## B2B Express Checkout (ISP pays from a till)
 
-Needs the **B2B Express CheckOut** product on the sandbox app. Use the sandbox B2B test
+Needs the **B2B Express CheckOut** product on the sandbox app and `DARAJA_B2B_ENABLED=true`
+(off by default, so production shows no till option until Safaricom enables it). Use the sandbox B2B test
 shortcodes from the portal's test credentials as the till.
 
 ```bash

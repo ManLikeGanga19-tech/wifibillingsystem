@@ -24,7 +24,7 @@ Money actions (payouts) always require a second factor, whoever you are.
 
 ## Access Control — tailor roles to your team
 
-Roles aren't fixed. From **Settings → Access Control**, an Owner can decide exactly which permissions each role has — grant Customer Care the ability to issue refunds, or let an Admin see finance — and assign a role to each employee. Two permissions stay locked to the Owner no matter what: **moving money** and **changing access itself**, so no one can quietly grant themselves the keys.
+Roles aren't fixed. From **Settings → Access Control**, an Owner can decide exactly which permissions each role has — grant Customer Care the ability to issue refunds, or let an Admin see finance — and assign a role to each employee. For example, **See profit & loss** (in the Money group) is on for Admin by default and off for Customer Care and Technician; switch it per role to suit your team. Two permissions stay locked to the Owner no matter what: **moving money** and **changing access itself**, so no one can quietly grant themselves the keys.
 
 Changes take effect immediately: if you remove someone's access, their next action is refused — there's no waiting for them to sign out.
 

@@ -30,6 +30,15 @@ Other gateways (Kopo Kopo, Pesapal, Paystack, DPO, bank) are listed as *coming s
 
 Choose and connect your **SMS provider** so messages and automatic notices actually send. See **[Communication](/communication/)** for what gets sent.
 
+### SMS balance and top-ups
+
+If WIFI.OS sends your SMS for you, each message is paid from your **SMS balance** with WIFI.OS, shown on this page with roughly how many messages it covers. It's separate from your **[wallet](/wallet/)**.
+
+- Click **Top up**, pick a bundle (or enter your own amount), and approve the M-Pesa prompt on your phone. The balance updates when the payment lands. If you cancel the prompt, the top-up shows as cancelled straight away and nothing is charged.
+- The balance can go **below zero**: messages keep sending and you owe the difference. When it does, the top-up offers **Pay what you owe** to clear it in one go.
+- Set **Low-balance alerts** so you hear about it before it runs out.
+- **Paying from your business till:** where this is switched on for your account, the top-up offers **Business till** next to *M-Pesa phone*. The prompt goes to the till's nominated phone, where the operator approves it. If you don't see the option, pay from a phone for now.
+
 ## Email
 
 Connect email for statements, notices and welcome messages. Email proves and reaches the address; SMS is the quick, certain nudge.
