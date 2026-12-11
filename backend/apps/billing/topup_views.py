@@ -22,6 +22,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from apps.core.money import whole_shillings
 from apps.core.permissions import CanManageMoney, RequireTenant, TenantIsOperational
 from apps.core.schema import OBJECT_RESPONSE
 from apps.core.tenancy import acting_tenant
@@ -124,7 +125,8 @@ class TopUpSerializer(serializers.Serializer):
     phone = serializers.CharField(max_length=20)
     bundle = serializers.CharField(max_length=20, required=False, allow_blank=True)
     amount = serializers.DecimalField(
-        max_digits=10, decimal_places=2, required=False, allow_null=True
+        max_digits=10, decimal_places=2, required=False, allow_null=True,
+        validators=[whole_shillings],
     )
 
     def validate(self, data):
@@ -175,7 +177,8 @@ class B2BTopUpSerializer(serializers.Serializer):
     till = serializers.CharField(max_length=12)
     bundle = serializers.CharField(max_length=20, required=False, allow_blank=True)
     amount = serializers.DecimalField(
-        max_digits=10, decimal_places=2, required=False, allow_null=True
+        max_digits=10, decimal_places=2, required=False, allow_null=True,
+        validators=[whole_shillings],
     )
 
     def validate(self, data):
