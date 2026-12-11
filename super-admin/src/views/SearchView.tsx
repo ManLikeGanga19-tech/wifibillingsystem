@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Search } from 'lucide-react';
-import { api, dt, ksh, type SearchResults } from '../api/client';
+import { Route, Search } from 'lucide-react';
+import { api, dt, ksh, type SearchResults, type TraceKind } from '../api/client';
+import PaymentTraceDrawer from '../components/PaymentTraceDrawer';
 import { Badge, Btn, Empty, Panel, Spinner, STATUS_TONE, Table, td } from '../components/ui';
 
 /**
@@ -9,12 +10,13 @@ import { Badge, Btn, Empty, Panel, Spinner, STATUS_TONE, Table, td } from '../co
  * The support tool that makes impersonation rare: find a payment, a phone, an
  * account number, a router — across EVERY ISP — without opening anyone's console.
  * Every hit names the tenant it belongs to, so you always know whose data you are
- * looking at.
+ * looking at. A payment hit opens its journey: every step, and where it stopped.
  */
 export default function SearchView() {
   const [q, setQ] = useState('');
   const [data, setData] = useState<SearchResults | null>(null);
   const [busy, setBusy] = useState(false);
+  const [tracing, setTracing] = useState<{ kind: TraceKind; id: number } | null>(null);
 
   const run = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -33,7 +35,7 @@ export default function SearchView() {
     <div className="space-y-5">
       <Panel
         title="Find anything, across every ISP"
-        subtitle="M-Pesa receipt · phone · account number · PPPoE username · router · ISP name"
+        subtitle="M-Pesa receipt · phone · account number · PPPoE username · router · ISP name. Open a payment to see where it stopped."
       >
         <form onSubmit={run} className="flex gap-2">
           <input
@@ -65,7 +67,7 @@ export default function SearchView() {
 
           {!!r?.transactions?.length && (
             <Panel title="Hotspot payments">
-              <Table head={['ISP', 'Phone', 'Amount', 'Receipt', 'Status', 'When']}>
+              <Table head={['ISP', 'Phone', 'Amount', 'Receipt', 'Status', 'When', '']}>
                 {r.transactions.map((t) => (
                   <tr key={t.id}>
                     <Tenant slug={t.tenant} />
@@ -82,6 +84,7 @@ export default function SearchView() {
                       <Badge tone={STATUS_TONE[t.status] ?? 'gray'}>{t.status}</Badge>
                     </td>
                     <Muted>{dt(t.created_at)}</Muted>
+                    <TraceCell onClick={() => setTracing({ kind: 'hotspot', id: t.id })} />
                   </tr>
                 ))}
               </Table>
@@ -93,7 +96,7 @@ export default function SearchView() {
               title="Broadband payments (C2B)"
               subtitle="Unmatched rows are money that arrived with an account number we don't recognise."
             >
-              <Table head={['ISP', 'TransID', 'Account ref', 'Payer', 'Amount', 'Status', 'When']}>
+              <Table head={['ISP', 'TransID', 'Account ref', 'Payer', 'Amount', 'Status', 'When', '']}>
                 {r.c2b_payments.map((p) => (
                   <tr key={p.id}>
                     <Tenant slug={p.tenant} />
@@ -113,6 +116,30 @@ export default function SearchView() {
                       <Badge tone={STATUS_TONE[p.status] ?? 'gray'}>{p.status}</Badge>
                     </td>
                     <Muted>{dt(p.received_at)}</Muted>
+                    <TraceCell onClick={() => setTracing({ kind: 'c2b', id: p.id })} />
+                  </tr>
+                ))}
+              </Table>
+            </Panel>
+          )}
+
+          {!!r?.topups?.length && (
+            <Panel
+              title="ISP top-ups"
+              subtitle="An ISP paying WIFI.OS: SMS credit or what they owe, by phone or business till."
+            >
+              <Table head={['ISP', 'From', 'Amount', 'Receipt', 'Status', 'When', '']}>
+                {r.topups.map((t) => (
+                  <tr key={t.id}>
+                    <Tenant slug={t.tenant} />
+                    <td className={`${td} tnum`}>{t.phone || '—'}</td>
+                    <td className={`${td} tnum`}>{ksh(t.amount)}</td>
+                    <td className={`${td} tnum`}>{t.mpesa_receipt || '—'}</td>
+                    <td className={td}>
+                      <Badge tone={STATUS_TONE[t.status] ?? 'gray'}>{t.status}</Badge>
+                    </td>
+                    <Muted>{dt(t.created_at)}</Muted>
+                    <TraceCell onClick={() => setTracing({ kind: 'topup', id: t.id })} />
                   </tr>
                 ))}
               </Table>
@@ -204,7 +231,27 @@ export default function SearchView() {
           )}
         </>
       )}
+
+      {tracing && (
+        <PaymentTraceDrawer
+          kind={tracing.kind}
+          id={tracing.id}
+          onClose={() => setTracing(null)}
+        />
+      )}
     </div>
+  );
+}
+
+/** Opens the payment's journey: every step it went through, and where it stopped. */
+function TraceCell({ onClick }: { onClick: () => void }) {
+  return (
+    <td className={`${td} text-right`}>
+      <Btn onClick={onClick} title="See every step of this payment">
+        <Route className="h-3.5 w-3.5" />
+        Trace
+      </Btn>
+    </td>
   );
 }
 

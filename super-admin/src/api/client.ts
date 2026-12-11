@@ -386,7 +386,64 @@ export interface SearchResults {
     }[];
     subscribers?: { id: number; tenant: string; phone: string; name: string }[];
     routers?: { id: number; tenant: string; name: string; host: string; status: string }[];
+    topups?: {
+      id: number;
+      tenant: string;
+      channel: string;
+      phone: string;
+      amount: Money;
+      status: string;
+      mpesa_receipt: string;
+      created_at: string;
+    }[];
   };
+}
+
+/** Which kind of payment a trace walks: a hotspot sale, a broadband (C2B) payment, or an
+ *  ISP topping up its account with us. */
+export type TraceKind = 'hotspot' | 'c2b' | 'topup';
+
+/** ok = done · warn = needs a look · fail = the money stopped here · wait = in progress ·
+ *  skip = does not apply to this payment */
+export type TraceStepState = 'ok' | 'warn' | 'fail' | 'wait' | 'skip';
+
+export interface TraceStep {
+  key: string;
+  label: string;
+  state: TraceStepState;
+  detail: string;
+  at: string | null;
+  facts: Record<string, unknown>;
+}
+
+export interface PaymentTrace {
+  kind: TraceKind;
+  id: number;
+  tenant: { id: number; slug: string; name: string } | null;
+  summary: {
+    amount: Money;
+    phone: string;
+    status: string;
+    reference: string;
+    at: string;
+    plan?: string;
+    account?: string;
+    channel?: string;
+  };
+  verdict: {
+    state: 'ok' | 'attention' | 'stuck' | 'in_progress';
+    step: string;
+    headline: string;
+  };
+  steps: TraceStep[];
+  events: {
+    at: string;
+    source: 'audit' | 'lifecycle';
+    action: string;
+    actor: string;
+    detail: Record<string, unknown>;
+  }[];
+  raw: unknown;
 }
 
 export type HealthState = 'ok' | 'warn' | 'crit';
@@ -581,6 +638,9 @@ export const api = {
     remove: (id: number) => del(`/platform/broadcasts/${id}/`),
   },
   search: (q: string) => get<SearchResults>(`/platform/search/?q=${encodeURIComponent(q)}`),
+  /** "I paid and nothing happened": one payment's journey, and where it stopped. */
+  trace: (kind: TraceKind, id: number) =>
+    get<PaymentTrace>(`/platform/payments/trace/?kind=${kind}&id=${id}`),
 
   /** Money held until its provider confirms it; the owner verifies against the statement. */
   held: {
