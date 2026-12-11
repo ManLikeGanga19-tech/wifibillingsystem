@@ -129,3 +129,24 @@ def issue_monthly_invoices():
     from .invoicing import issue_monthly_invoices as run
 
     return run()
+
+
+@shared_task
+def send_payout_task(payout_id: int) -> str:
+    """Send one payout if automatic payouts allow it. A payout that may not go out
+    automatically just stays in the queue for the owner; that is not an error."""
+    from .payout_dispatch import DispatchError, send_payout
+
+    try:
+        return send_payout(payout_id).status
+    except DispatchError as exc:
+        return f"held: {exc}"
+
+
+@shared_task
+def dispatch_eligible_payouts() -> int:
+    """Sweep: anything eligible that the on-request trigger missed (worker down, the switch
+    turned on later, a reconciliation flag cleared)."""
+    from .payout_dispatch import dispatch_eligible
+
+    return dispatch_eligible()

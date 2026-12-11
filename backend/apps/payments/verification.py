@@ -304,6 +304,32 @@ def manually_verify(*, kind: str, pk: int, actor, note: str) -> str:
     return "verified"
 
 
+# ---- the statement --------------------------------------------------------------------
+
+
+def verify_from_statement(*, transaction=None, c2b_payment=None, statement_id: int) -> bool:
+    """A statement line matched this payment exactly (reference AND amount): the money is
+    demonstrably in our account, so its held credit is released. Idempotent."""
+    from apps.billing.models import LedgerEntry
+
+    now = timezone.now()
+    with db_transaction.atomic():
+        if transaction is not None:
+            obj = Transaction.objects.select_for_update().get(pk=transaction.pk)
+            entries = LedgerEntry.objects.filter(transaction=obj)
+        else:
+            obj = C2BPayment.objects.select_for_update().get(pk=c2b_payment.pk)
+            entries = LedgerEntry.objects.filter(c2b_payment=obj)
+        if obj.verified_at:
+            return False
+        obj.verified_at = now
+        obj.verification_note = f"Matched to statement #{statement_id}"
+        obj.save(update_fields=["verified_at", "verification_note"])
+        _mark_verified(entries, now)
+    audit("payment_verified", operator=obj.operator, target=obj, via=f"statement:{statement_id}")
+    return True
+
+
 # ---- the sweep -----------------------------------------------------------------------
 
 

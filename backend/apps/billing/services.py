@@ -349,6 +349,17 @@ def request_payout(*, operator, amount: Decimal, user) -> Payout:
     if not operator.has_settlement_account:
         raise WalletError("Add your payout account in Settings before withdrawing.")
 
+    # A payment on this ISP's account disagrees with the M-Pesa/bank statement (missing from
+    # it, or a different amount). Until the platform owner resolves it, no money leaves:
+    # we cannot be sure what they are owed.
+    from apps.reconciliation.engine import blocking_flags
+
+    if blocking_flags(operator).exists():
+        raise WalletError(
+            "Withdrawals are paused while we check a payment on your account against the "
+            "M-Pesa statement. Nothing is lost; we'll resolve it shortly."
+        )
+
     unconfirmed = payout_awaiting_confirmation(operator)
     if unconfirmed is not None:
         raise WalletError(
@@ -422,6 +433,11 @@ def request_payout(*, operator, amount: Decimal, user) -> Payout:
         )
     audit("payout_requested", operator=operator, actor=user, target=payout,
           amount=str(amount), cost=str(cost), net=str(payout.net_amount), method=method)
+    if method in (Payout.Method.MPESA, Payout.Method.PAYBILL):
+        # Sent at once if automatic payouts allow it; the task re-checks every rule.
+        from .tasks import send_payout_task
+
+        db_transaction.on_commit(lambda: send_payout_task.delay(payout.pk))
     return payout
 
 
@@ -460,7 +476,8 @@ def mark_payout_paid(payout: Payout, *, by, mpesa_reference: str) -> Payout:
     credited back to the wallet, money the ISP could then withdraw a second time."""
     with db_transaction.atomic():
         locked = Payout.objects.select_for_update().get(pk=payout.pk)
-        if locked.status != Payout.Status.REQUESTED:
+        # SENDING too: the owner settles a send Safaricom never answered, from the statement.
+        if not locked.is_open:
             raise WalletError(f"Payout is already {locked.status}.")
         ref = normalize_payout_reference(mpesa_reference, locked.method)
         if Payout.objects.filter(mpesa_reference=ref).exclude(pk=locked.pk).exists():
@@ -490,7 +507,8 @@ def reject_payout(payout: Payout, *, by, note: str) -> Payout:
     created from nothing that the ISP could withdraw."""
     with db_transaction.atomic():
         locked = Payout.objects.select_for_update().get(pk=payout.pk)
-        if locked.status != Payout.Status.REQUESTED:
+        # SENDING too: the owner settles a send Safaricom never answered, from the statement.
+        if not locked.is_open:
             raise WalletError(f"Payout is already {locked.status}.")
         locked.status = Payout.Status.REJECTED
         locked.processed_by = by

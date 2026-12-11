@@ -140,6 +140,7 @@ export const STATUS_TONE: Record<string, Tone> = {
   suspended: 'red',
   paid: 'green',
   requested: 'amber',
+  sending: 'amber',
   rejected: 'red',
   success: 'green',
   failed: 'red',

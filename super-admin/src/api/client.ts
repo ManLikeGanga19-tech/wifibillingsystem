@@ -235,6 +235,44 @@ export interface UnmatchedSuggestion {
   reason: string;
 }
 
+/** One imported M-Pesa / bank statement and how it reconciled. */
+export interface StatementImport {
+  id: number;
+  source: 'mpesa' | 'bank';
+  account_label: string;
+  filename: string;
+  period_start: string | null;
+  period_end: string | null;
+  closing_balance: Money | null;
+  row_count: number;
+  new_rows: number;
+  summary: {
+    matched: number; mismatch: number; unknown: number; ignored: number;
+    open_flags: number; duplicates_skipped: number; owed_to_isps: Money;
+    money_in: Money; money_out: Money; closing_balance: Money | null;
+  };
+  uploaded_by: string;
+  created_at: string;
+}
+
+/** A disagreement between a statement and our books. */
+export interface ReconFlag {
+  id: number;
+  kind: 'missing' | 'mismatch' | 'unknown_in' | 'unknown_out' | 'shortfall';
+  kind_label: string;
+  isp: string;
+  operator_id: number | null;
+  reference: string;
+  amount: Money;
+  detail: string;
+  statement_id: number | null;
+  detected_at: string;
+  resolved_at: string | null;
+  resolved_by: string;
+  resolution_note: string;
+  blocks_withdrawals: boolean;
+}
+
 /** Money credited but held until its provider confirms it (payments.verification). */
 export interface HeldPayment {
   kind: 'stk' | 'c2b' | 'b2b';
@@ -589,11 +627,34 @@ export interface Payout {
   id: number;
   operator_name: string;
   amount: Money;
+  /** What reaches the ISP: amount minus the transfer cost. This is what M-Pesa sends. */
+  net_amount: Money;
   method: string;
   destination: string;
+  /** requested | sending | paid | rejected */
   status: string;
   mpesa_reference: string;
   created_at: string;
+  dispatched_at: string | null;
+  dispatch_attempts: number;
+  /** Why the last send failed or is unclear. Read it before acting. */
+  dispatch_error: string;
+  /** Sent by the automatic payouts, not by the owner pressing Send. */
+  automatic: boolean;
+  /** '' = Send through M-Pesa is possible; otherwise the first reason it is not. */
+  send_blocked: string;
+}
+
+export interface PayoutAutomation {
+  auto_send: boolean;
+  max_auto_amount: Money;
+  daily_auto_limit: Money;
+  sent_automatically_today: Money;
+  /** The server has the Daraja initiator credentials; without them nothing can be sent. */
+  configured: boolean;
+  /** Payouts handed to Safaricom and still waiting for an answer. */
+  sending: number;
+  updated_at: string | null;
 }
 
 // ---- endpoints ---------------------------------------------------------------
@@ -641,6 +702,19 @@ export const api = {
   /** "I paid and nothing happened": one payment's journey, and where it stopped. */
   trace: (kind: TraceKind, id: number) =>
     get<PaymentTrace>(`/platform/payments/trace/?kind=${kind}&id=${id}`),
+
+  /** Statements vs our books (apps.reconciliation). */
+  recon: {
+    statements: () =>
+      get<{ results: StatementImport[]; covered_until: Record<'mpesa' | 'bank', string | null> }>(
+        '/reconciliation/statements/',
+      ),
+    importStatement: (body: { source: 'mpesa' | 'bank'; filename: string; content: string }) =>
+      post<StatementImport>('/reconciliation/statements/', body),
+    flags: () => get<{ results: ReconFlag[] }>('/reconciliation/flags/'),
+    resolve: (id: number, note: string) =>
+      post<ReconFlag>(`/reconciliation/flags/${id}/resolve/`, { note }),
+  },
 
   /** Money held until its provider confirms it; the owner verifies against the statement. */
   held: {
@@ -737,6 +811,15 @@ export const api = {
     /** Rejecting returns the held funds to the ISP's wallet. */
     reject: (id: number, note: string) =>
       post<Payout>(`/billing/platform/payouts/${id}/reject/`, { note }),
+    /** Send through M-Pesa (B2C/B2B) now. Needs the owner's authenticator code. */
+    send: (id: number, mfa_code: string) =>
+      post<Payout>(`/billing/platform/payouts/${id}/send/`, { mfa_code }),
+    /** A send Safaricom never answered, checked against the statement: it did not leave. */
+    returnToQueue: (id: number, note: string) =>
+      post<Payout>(`/billing/platform/payouts/${id}/return_to_queue/`, { note }),
+    automation: () => get<PayoutAutomation>('/billing/platform/payout-automation/'),
+    updateAutomation: (body: Partial<PayoutAutomation> & { mfa_code: string }) =>
+      patch<PayoutAutomation>('/billing/platform/payout-automation/', body),
   },
 
   /** The cross-tenant AI key — the shared key every free/Pro tenant rides, rate-limited so a

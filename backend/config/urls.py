@@ -23,6 +23,8 @@ api_v1 = [
     path("", include("apps.accounts.urls")),
     path("", include("apps.plans.urls")),
     path("payments/", include("apps.payments.urls")),
+    # Platform-only: statements vs our books (apps.reconciliation)
+    path("reconciliation/", include("apps.reconciliation.urls")),
     path("", include("apps.provisioning.urls")),
     path("vouchers/", include("apps.vouchers.urls")),
     path("notifications/", include("apps.notifications.urls")),

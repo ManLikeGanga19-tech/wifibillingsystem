@@ -232,6 +232,12 @@ export default function WalletView({ canWithdraw }: { canWithdraw: boolean }) {
             {payouts.filter((p) => p.status === 'requested').length} withdrawal(s) awaiting payment by the platform.
           </p>
         )}
+        {payouts.filter((p) => p.status === 'sending').length > 0 && (
+          <p className="text-[11px] font-mono text-[#B26B00] mt-1">
+            {payouts.filter((p) => p.status === 'sending').length} withdrawal(s) on the way through
+            M-Pesa. You'll get the M-Pesa message shortly.
+          </p>
+        )}
       </Panel>
 
       {/* Where the money actually goes. The go-live banner is gone once they're
