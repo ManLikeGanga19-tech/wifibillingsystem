@@ -1284,6 +1284,8 @@ export interface PlatformAccount {
   alert_phones: string[];
   bundles: CreditBundle[];
   min_topup: string;
+  /** "Pay from a business till" (B2B Express Checkout) is switched on server-side. */
+  b2b_enabled?: boolean;
 }
 
 export interface PlatformInvoiceLine {
