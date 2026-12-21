@@ -3,6 +3,7 @@ and C2B payment matching. Money always flows via the wallet ledger."""
 
 import logging
 import secrets
+from datetime import timedelta
 from decimal import Decimal
 
 from django.db import IntegrityError
@@ -302,10 +303,121 @@ def suspend_client(client: Client, *, reason: str = "overdue") -> None:
         logger.exception("Could not queue the PPPoE expired SMS for client %s", client.pk)
 
 
+def _suspended_since(client: Client):
+    """When the current suspension began. status_changed_at is stamped by every transition;
+    the lifecycle log is the fallback for rows that predate that column."""
+    if client.status_changed_at:
+        return client.status_changed_at
+    return (
+        ClientLifecycleEvent.objects.filter(
+            client=client, event=ClientLifecycleEvent.Event.SUSPENDED
+        )
+        .order_by("-occurred_at")
+        .values_list("occurred_at", flat=True)
+        .first()
+    )
+
+
+def void_invoices_issued_while_suspended(client: Client, *, actor=None) -> Decimal:
+    """Cancel open invoices issued AFTER the client was cut off, and give the money back to
+    their balance. A suspended line has no internet, so the months it sat suspended are not
+    billable: a customer who comes back in month 3 owes the invoice that got them suspended,
+    not three of them. Returns the amount credited back.
+
+    issue_due_invoices no longer bills suspended lines at all; this clears invoices raised
+    before that fix (and any an ISP raised by hand during a suspension). Caller holds the
+    client row (select_for_update) when a payment is in flight."""
+    if client.status != Client.Status.SUSPENDED:
+        return Decimal("0")
+    since = _suspended_since(client)
+    if since is None:
+        return Decimal("0")
+    stale = list(
+        client.invoices.filter(status__in=Invoice.OPEN_STATUSES, issued_at__gt=since)
+    )
+    if not stale:
+        return Decimal("0")
+    refund = sum((inv.amount for inv in stale), Decimal("0"))
+    with db_transaction.atomic():
+        Invoice.objects.filter(pk__in=[inv.pk for inv in stale]).update(
+            status=Invoice.Status.CANCELLED
+        )
+        client.balance = client.balance + refund
+        client.save(update_fields=["balance", "updated_at"])
+    audit(
+        "pppoe_invoices_voided_while_suspended",
+        operator=client.operator,
+        actor=actor,
+        target=client,
+        amount=str(refund),
+        invoices=[inv.number for inv in stale],
+    )
+    return refund
+
+
+def _restart_cycle_after_suspension(client: Client) -> None:
+    """A client restored after their paid period already ran out starts a fresh month TODAY.
+
+    They paid the invoice that got them suspended, but the period on it went by while they
+    were offline. Left alone, the daily invoice run would see no invoice covering this month
+    and bill them again the next morning, so the payment would buy a few days at most.
+    Instead the payment buys a full month from reconnection: the settled invoice is moved
+    to [today, next anniversary) and the billing day follows it.
+
+    Only applies when that invoice was settled DURING this suspension (i.e. it is the
+    payment that brought them back). A line suspended by hand while fully paid up resumes
+    on its existing anniversary."""
+    from datetime import timedelta
+
+    from .models import default_next_due
+
+    today = timezone.localdate()
+    since = _suspended_since(client)
+    latest = (
+        client.invoices.exclude(status=Invoice.Status.CANCELLED)
+        .order_by("-period_start")
+        .first()
+    )
+    if (
+        since is None
+        or latest is None
+        or latest.status != Invoice.Status.PAID
+        or latest.paid_at is None
+        or latest.paid_at < since
+        or latest.period_end >= today
+    ):
+        return
+    day = min(today.day, 28)
+    next_start = default_next_due(day, today)
+    with db_transaction.atomic():
+        # One invoice per (client, period_start), voided ones included: a void invoice that
+        # happens to start today has no money on it, so it gives way.
+        client.invoices.filter(
+            period_start=today, status=Invoice.Status.CANCELLED
+        ).exclude(pk=latest.pk).delete()
+        old = (latest.period_start, latest.period_end)
+        latest.period_start = today
+        latest.period_end = next_start - timedelta(days=1)
+        latest.save(update_fields=["period_start", "period_end"])
+        client.billing_day = day
+        client.next_due_date = next_start
+        client.save(update_fields=["billing_day", "next_due_date", "updated_at"])
+    audit(
+        "pppoe_billing_cycle_restarted",
+        operator=client.operator,
+        target=client,
+        invoice=latest.number,
+        old_period=f"{old[0]}..{old[1]}",
+        new_period=f"{latest.period_start}..{latest.period_end}",
+    )
+
+
 def restore_client(client: Client) -> None:
     if client.status != Client.Status.SUSPENDED:
         return
     _set_service_enabled(client, True)
+    # Before the transition: it needs the suspension's start, which the transition overwrites.
+    _restart_cycle_after_suspension(client)
     _record_transition(
         client,
         event=ClientLifecycleEvent.Event.RESTORED,
@@ -534,18 +646,63 @@ def issue_invoice(client: Client, period_start, *, grace_days: int = 3) -> Invoi
     return invoice
 
 
+def sync_next_due_date(client: Client) -> None:
+    """Point next_due_date at what the client actually owes next.
+
+    Issuing an invoice sets it to that invoice's due date, but paying used to leave it
+    there: a paid-up client kept showing (and being SMS-reminded about) the deadline of the
+    bill they had just paid. Now: an open invoice -> the oldest one's due date; all paid ->
+    the day the next period starts (the day after the last paid period ends)."""
+    oldest_open = (
+        client.invoices.filter(status__in=Invoice.OPEN_STATUSES).order_by("period_start").first()
+    )
+    if oldest_open is not None:
+        due = oldest_open.due_date
+    else:
+        last = (
+            client.invoices.exclude(status=Invoice.Status.CANCELLED)
+            .order_by("-period_end")
+            .first()
+        )
+        if last is None:
+            return
+        due = last.period_end + timedelta(days=1)
+    if client.next_due_date != due:
+        client.next_due_date = due
+        client.save(update_fields=["next_due_date", "updated_at"])
+
+
+def settle_open_invoices(client: Client) -> list[Invoice]:
+    """Mark open invoices PAID, oldest first, as far as the money on account covers them,
+    then point next_due_date at what is owed next. Returns the invoices it settled."""
+    open_invoices = list(
+        client.invoices.filter(status__in=Invoice.OPEN_STATUSES).order_by("period_start")
+    )
+    # Every open invoice already came off the balance when it was issued, so the money
+    # available to settle them is the balance plus what they add up to. Paying one month of
+    # two owed clears the OLDER one, instead of leaving both open until the whole debt goes.
+    available = client.balance + sum((i.amount for i in open_invoices), Decimal("0"))
+    settled = []
+    for invoice in open_invoices:
+        if available < invoice.amount:
+            break
+        available -= invoice.amount
+        invoice.status = Invoice.Status.PAID
+        invoice.paid_at = timezone.now()
+        invoice.save(update_fields=["status", "paid_at"])
+        settled.append(invoice)
+    sync_next_due_date(client)
+    return settled
+
+
 def apply_payment_to_invoices(client: Client, *, restore: bool = True) -> None:
     """After a payment credits the client's balance, settle open invoices oldest
     first while the balance covers them, and (unless restore=False) restore service if it
     was suspended."""
-    open_invoices = client.invoices.filter(
-        status__in=Invoice.OPEN_STATUSES
-    ).order_by("period_start")
-    for invoice in open_invoices:
-        if client.balance >= invoice.amount or client.balance >= 0:
-            invoice.status = Invoice.Status.PAID
-            invoice.paid_at = timezone.now()
-            invoice.save(update_fields=["status", "paid_at"])
+    # Months spent suspended are not billable: drop those invoices before settling, so the
+    # payment clears the bill that got them cut off instead of paying for dead months.
+    void_invoices_issued_while_suspended(client)
+    settle_open_invoices(client)
     # Fully settled (no debt) -> restore, but only a line that was suspended FOR NOT
     # PAYING. A line the ISP suspended by hand (abuse, a dispute) stays off until they lift
     # it: a payment must never silently overrule that decision.
