@@ -62,9 +62,11 @@ def issue_due_invoices(today=None):
         )
     )
     issued = 0
+    # ACTIVE only: a SUSPENDED line has no internet, so it is not billed for the months it
+    # sits cut off. When it pays and comes back, restore_client starts a fresh cycle.
     clients = (
         Client.objects.filter(
-            status__in=Client.ACTIVE_STATUSES,
+            status=Client.Status.ACTIVE,
             billing_day__gte=1,
             billing_day__lte=min(today.day, 28),
         )
