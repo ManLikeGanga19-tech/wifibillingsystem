@@ -85,13 +85,19 @@ def sensitivity(mcs: int, width_mhz: int) -> float:
 def verdict(rssi: float) -> tuple[str, str]:
     """(key, advice) for an expected or measured signal level."""
     if rssi > -40:
-        return "too_strong", "Signal too hot: turn TX power down so the receivers aren't overloaded."
+        return (
+            "too_strong",
+            "Signal too hot: turn TX power down so the receivers aren't overloaded.",
+        )
     if rssi >= -65:
         return "excellent", "Strong, stable link."
     if rssi >= -72:
         return "good", "Workable; expect lower peak speeds."
     if rssi >= -80:
-        return "marginal", "Marginal: raise the radios, use a narrower channel, or a higher-gain dish."
+        return (
+            "marginal",
+            "Marginal: raise the radios, use a narrower channel, or a higher-gain dish.",
+        )
     return "poor", "Not viable as planned: check line of sight, distance, or use bigger dishes."
 
 
