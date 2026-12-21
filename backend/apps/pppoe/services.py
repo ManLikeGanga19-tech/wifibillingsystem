@@ -3,6 +3,7 @@ and C2B payment matching. Money always flows via the wallet ledger."""
 
 import logging
 import secrets
+from datetime import timedelta
 from decimal import Decimal
 
 from django.db import IntegrityError
@@ -645,6 +646,55 @@ def issue_invoice(client: Client, period_start, *, grace_days: int = 3) -> Invoi
     return invoice
 
 
+def sync_next_due_date(client: Client) -> None:
+    """Point next_due_date at what the client actually owes next.
+
+    Issuing an invoice sets it to that invoice's due date, but paying used to leave it
+    there: a paid-up client kept showing (and being SMS-reminded about) the deadline of the
+    bill they had just paid. Now: an open invoice -> the oldest one's due date; all paid ->
+    the day the next period starts (the day after the last paid period ends)."""
+    oldest_open = (
+        client.invoices.filter(status__in=Invoice.OPEN_STATUSES).order_by("period_start").first()
+    )
+    if oldest_open is not None:
+        due = oldest_open.due_date
+    else:
+        last = (
+            client.invoices.exclude(status=Invoice.Status.CANCELLED)
+            .order_by("-period_end")
+            .first()
+        )
+        if last is None:
+            return
+        due = last.period_end + timedelta(days=1)
+    if client.next_due_date != due:
+        client.next_due_date = due
+        client.save(update_fields=["next_due_date", "updated_at"])
+
+
+def settle_open_invoices(client: Client) -> list[Invoice]:
+    """Mark open invoices PAID, oldest first, as far as the money on account covers them,
+    then point next_due_date at what is owed next. Returns the invoices it settled."""
+    open_invoices = list(
+        client.invoices.filter(status__in=Invoice.OPEN_STATUSES).order_by("period_start")
+    )
+    # Every open invoice already came off the balance when it was issued, so the money
+    # available to settle them is the balance plus what they add up to. Paying one month of
+    # two owed clears the OLDER one, instead of leaving both open until the whole debt goes.
+    available = client.balance + sum((i.amount for i in open_invoices), Decimal("0"))
+    settled = []
+    for invoice in open_invoices:
+        if available < invoice.amount:
+            break
+        available -= invoice.amount
+        invoice.status = Invoice.Status.PAID
+        invoice.paid_at = timezone.now()
+        invoice.save(update_fields=["status", "paid_at"])
+        settled.append(invoice)
+    sync_next_due_date(client)
+    return settled
+
+
 def apply_payment_to_invoices(client: Client, *, restore: bool = True) -> None:
     """After a payment credits the client's balance, settle open invoices oldest
     first while the balance covers them, and (unless restore=False) restore service if it
@@ -652,14 +702,7 @@ def apply_payment_to_invoices(client: Client, *, restore: bool = True) -> None:
     # Months spent suspended are not billable: drop those invoices before settling, so the
     # payment clears the bill that got them cut off instead of paying for dead months.
     void_invoices_issued_while_suspended(client)
-    open_invoices = client.invoices.filter(
-        status__in=Invoice.OPEN_STATUSES
-    ).order_by("period_start")
-    for invoice in open_invoices:
-        if client.balance >= invoice.amount or client.balance >= 0:
-            invoice.status = Invoice.Status.PAID
-            invoice.paid_at = timezone.now()
-            invoice.save(update_fields=["status", "paid_at"])
+    settle_open_invoices(client)
     # Fully settled (no debt) -> restore, but only a line that was suspended FOR NOT
     # PAYING. A line the ISP suspended by hand (abuse, a dispute) stays off until they lift
     # it: a payment must never silently overrule that decision.
