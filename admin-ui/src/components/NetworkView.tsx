@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState, type FormEvent } from 'react';
 import { Pencil, Plus, RadioTower, Trash2 } from 'lucide-react';
 import { api, ApiError, Tower, AccessPoint, ApiRouter } from '../api/client';
 import MapPicker from './MapPicker';
+import RadioLinksPanel from './RadioLinksPanel';
 import { Badge, Btn, Field, inputCls, Panel, RefreshBtn, TableShell, tdCls, toast, useList, ViewHeader } from './ui';
 
 const BLANK_TOWER = { name: '', notes: '',
@@ -101,7 +102,7 @@ export default function NetworkView() {
       <ViewHeader
         icon={<RadioTower className="h-4.5 w-4.5" />}
         title="Network"
-        subtitle="Towers and access points (sectors) for your wireless PTP/PTMP clients. Track capacity so you don't oversubscribe a sector."
+        subtitle="Towers, access points (sectors) and the point-to-point radio links between towers. Track capacity so you don't oversubscribe a sector."
       >
         <Btn onClick={newTower}><Plus className="h-3.5 w-3.5" /> Tower</Btn>
         <Btn onClick={newAp}><Plus className="h-3.5 w-3.5" /> Access Point</Btn>
@@ -224,6 +225,8 @@ export default function NetworkView() {
         })}
       </TableShell>
       <p className="text-[11px] font-mono text-[#141414]/50">{(towers.rows ?? []).length} towers · {(aps.rows ?? []).length} access points</p>
+
+      <RadioLinksPanel towers={towers.rows ?? []} />
     </div>
   );
 }

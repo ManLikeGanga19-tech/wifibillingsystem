@@ -112,6 +112,89 @@ class AccessPoint(OperatorOwnedModel):
         return f"{self.tower.name} / {self.name}"
 
 
+class RadioLink(OperatorOwnedModel):
+    """A point-to-point radio backhaul between two towers (e.g. a LiteBeam pair from the main
+    station to a second site). A is the AP/master end, B the station end. The link budget —
+    distance, aim, expected signal, Fresnel clearance — is computed on read (pppoe.radiolink),
+    never stored, so moving a tower pin re-plans every link on it."""
+
+    class RadioModel(models.TextChoices):
+        LITEBEAM_5AC_GEN2 = "litebeam_5ac_gen2", "Ubiquiti LiteBeam 5AC Gen2"
+        LITEBEAM_5AC_LR = "litebeam_5ac_lr", "Ubiquiti LiteBeam 5AC LR"
+        POWERBEAM_5AC_GEN2 = "powerbeam_5ac_gen2", "Ubiquiti PowerBeam 5AC Gen2"
+        NANOBEAM_5AC_GEN2 = "nanobeam_5ac_gen2", "Ubiquiti NanoBeam 5AC Gen2"
+        OTHER = "other", "Other radio"
+
+    class LinkStatus(models.TextChoices):
+        PLANNED = "planned", "Planned"
+        ACTIVE = "active", "Active"
+        DOWN = "down", "Down"
+
+    name = models.CharField(max_length=80)
+    a_tower = models.ForeignKey(Tower, on_delete=models.CASCADE, related_name="links_out")
+    b_tower = models.ForeignKey(Tower, on_delete=models.CASCADE, related_name="links_in")
+    radio_model = models.CharField(
+        max_length=24, choices=RadioModel.choices, default=RadioModel.LITEBEAM_5AC_GEN2
+    )
+    frequency_mhz = models.PositiveIntegerField(
+        default=5800, validators=[MinValueValidator(2400), MaxValueValidator(6100)]
+    )
+    channel_width_mhz = models.PositiveSmallIntegerField(
+        default=40, choices=[(20, "20 MHz"), (40, "40 MHz"), (80, "80 MHz")]
+    )
+    tx_power_dbm = models.SmallIntegerField(
+        default=20, validators=[MinValueValidator(0), MaxValueValidator(30)]
+    )
+    # Blank = the radio preset's dish gain.
+    a_gain_dbi = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True)
+    b_gain_dbi = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True)
+    a_height_m = models.DecimalField(max_digits=5, decimal_places=1, null=True, blank=True)
+    b_height_m = models.DecimalField(max_digits=5, decimal_places=1, null=True, blank=True)
+    a_ip = models.GenericIPAddressField(null=True, blank=True, help_text="Management IP, A end")
+    b_ip = models.GenericIPAddressField(null=True, blank=True, help_text="Management IP, B end")
+    a_equipment = models.ForeignKey(
+        "ops.Equipment", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    b_equipment = models.ForeignKey(
+        "ops.Equipment", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    status = models.CharField(
+        max_length=8, choices=LinkStatus.choices, default=LinkStatus.PLANNED, db_index=True
+    )
+    # What airOS showed after alignment — the ground truth the plan is checked against.
+    measured_signal_dbm = models.SmallIntegerField(
+        null=True, blank=True, validators=[MinValueValidator(-100), MaxValueValidator(0)]
+    )
+    measured_at = models.DateTimeField(null=True, blank=True)
+    notes = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+    def budget(self):
+        """The link budget, or None until both towers are on the map."""
+        from .radiolink import RADIO_PRESETS, budget
+
+        a, b = self.a_tower, self.b_tower
+        if None in (a.gps_lat, a.gps_lng, b.gps_lat, b.gps_lng):
+            return None
+        preset = RADIO_PRESETS.get(self.radio_model, RADIO_PRESETS["other"])
+        default_gain = preset["gain_dbi"] if preset["gain_dbi"] is not None else 20
+        return budget(
+            a_lat=float(a.gps_lat), a_lng=float(a.gps_lng),
+            b_lat=float(b.gps_lat), b_lng=float(b.gps_lng),
+            freq_mhz=self.frequency_mhz, width_mhz=self.channel_width_mhz,
+            tx_power_dbm=self.tx_power_dbm,
+            a_gain_dbi=float(self.a_gain_dbi) if self.a_gain_dbi is not None else default_gain,
+            b_gain_dbi=float(self.b_gain_dbi) if self.b_gain_dbi is not None else default_gain,
+            streams=preset["streams"],
+        )
+
+
 class Client(OperatorOwnedModel):
     """A contracted broadband account set up by the ISP."""
 

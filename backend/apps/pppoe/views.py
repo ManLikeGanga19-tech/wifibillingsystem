@@ -36,11 +36,12 @@ from apps.core.viewsets import TenantModelViewSet, TenantReadOnlyViewSet
 from apps.provisioning.adapters import ProvisioningError, get_adapter
 
 from .capacity import capacity_warning
-from .models import AccessPoint, Client, Invoice, ServicePlan, Tower
+from .models import AccessPoint, Client, Invoice, RadioLink, ServicePlan, Tower
 from .serializers import (
     AccessPointSerializer,
     ClientSerializer,
     InvoiceSerializer,
+    RadioLinkSerializer,
     ServicePlanSerializer,
     TowerSerializer,
 )
@@ -108,6 +109,22 @@ class AccessPointViewSet(TenantModelViewSet):
             )
             .order_by("tower__name", "name")
         )
+
+
+class RadioLinkViewSet(TenantModelViewSet):
+    """PtP backhaul links between this ISP's towers, each with its computed link budget."""
+
+    serializer_class = RadioLinkSerializer
+    queryset = RadioLink.objects.all()
+    read_capability = NETWORK_WRITE      # network plant — Owner/Admin/Technician
+    write_capability = NETWORK_WRITE
+    search_fields = ["name", "notes"]
+    ordering_fields = ["name"]
+    filterset_fields = ["is_active", "status", "a_tower", "b_tower"]
+
+    def get_queryset(self):
+        # super() applies the tenant filter (TenantScopedMixin) — never bypass it
+        return super().get_queryset().select_related("a_tower", "b_tower").order_by("name")
 
 
 class ClientViewSet(TenantModelViewSet):

@@ -8,7 +8,7 @@ import {
   Waypoints, Server, Box, GitMerge, Split, CircleDot, Milestone, Circle, HardHat,
   Route as RouteIcon, Crosshair,
 } from 'lucide-react';
-import { api, ApiError, type MapData, type MapLayer, type MapPoint, type FibreType, type FleetData, type FibreRoute } from '../api/client';
+import { api, ApiError, type MapData, type MapLayer, type MapPoint, type FibreType, type FleetData, type FibreRoute, type RadioLinkSeg } from '../api/client';
 import { getPosition, watchPosition } from '../utils/geolocate';
 import { navLinks } from '../utils/nav';
 import MapPicker from './MapPicker';
@@ -506,6 +506,45 @@ export default function MapView(
       },
     }, firstPin);
 
+    // ---- RADIO LINKS: PtP backhaul between towers, drawn under the pins like fibre spans ----
+    // Dashed while planned, solid once live, red when down. They follow the Towers toggle.
+    const linkFeatures = (data.radio_links || []).map((l) => ({
+      type: 'Feature' as const,
+      geometry: { type: 'LineString' as const, coordinates: [[l.from_lng, l.from_lat], [l.to_lng, l.to_lat]] },
+      properties: { ...l },
+    }));
+    map.addSource('radio-links', { type: 'geojson', data: { type: 'FeatureCollection', features: linkFeatures } });
+    const linkPaint = (dashed: boolean) => ({
+      'line-color': ['match', ['get', 'status'], 'down', '#B22222', 'active', '#7C3AED', '#7C3AED'],
+      'line-width': ['interpolate', ['linear'], ['zoom'], 8, 2, 15, 4],
+      'line-opacity': 0.9,
+      ...(dashed ? { 'line-dasharray': [2, 1.5] } : {}),
+    }) as maplibregl.LineLayerSpecification['paint'];
+    map.addLayer({
+      id: 'radio-links-line', type: 'line', source: 'radio-links',
+      filter: ['!=', ['get', 'status'], 'planned'],
+      layout: { visibility: visible.towers ? 'visible' : 'none', 'line-cap': 'round' },
+      paint: linkPaint(false),
+    }, firstPin);
+    map.addLayer({
+      id: 'radio-links-planned', type: 'line', source: 'radio-links',
+      filter: ['==', ['get', 'status'], 'planned'],
+      layout: { visibility: visible.towers ? 'visible' : 'none' },
+      paint: linkPaint(true),
+    }, firstPin);
+    for (const id of ['radio-links-line', 'radio-links-planned']) {
+      map.on('mousemove', id, (e) => {
+        const f = e.features?.[0];
+        if (!f) return;
+        map.getCanvas().style.cursor = 'pointer';
+        cancelHoverClose();
+        hover.setLngLat(e.lngLat).setDOMContent(radioLinkCard(f.properties as unknown as RadioLinkSeg)).addTo(map);
+        bindHoverCard();
+      });
+      map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; scheduleHoverClose(); });
+      map.on('click', id, () => navRef.current(TAB_FOR.towers));
+    }
+
     const fibreFeatures = (data.layers.fibre || []).map((pt) => ({
       type: 'Feature' as const,
       geometry: { type: 'Point' as const, coordinates: [pt.lng, pt.lat] },
@@ -605,6 +644,9 @@ export default function MapView(
     // suffixes; the line layer is 'fibre-spans-line').
     if (map.getLayer('fibre-spans-line')) {
       map.setLayoutProperty('fibre-spans-line', 'visibility', visible.fibre ? 'visible' : 'none');
+    }
+    for (const id of ['radio-links-line', 'radio-links-planned']) {
+      if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', visible.towers ? 'visible' : 'none');
     }
   }, [visible, heatmap, mapReady]);
 
@@ -1019,6 +1061,27 @@ function fibreCard(p: MapPoint): HTMLElement {
     <table style="font-size:11px;color:#333;border-collapse:collapse">
       <tr><td style="color:#888;padding-right:8px">Capacity</td><td>${cap}</td></tr>
     </table>${navHtml(p)}`;
+  return el;
+}
+
+/** The radio-link hover card: length, planned vs real signal, and its state. */
+function radioLinkCard(l: RadioLinkSeg): HTMLElement {
+  const el = document.createElement('div');
+  el.style.cssText = 'font-family:sans-serif;min-width:180px';
+  const color = l.status === 'down' ? '#B22222' : l.status === 'active' ? '#7C3AED' : '#888';
+  const chip = `<span style="display:inline-block;padding:1px 6px;border-radius:9px;font-size:10px;font-weight:700;text-transform:uppercase;color:#fff;background:${color}">${esc(l.status)}</span>`;
+  const measured = l.measured_signal_dbm == null || l.measured_signal_dbm === ('null' as unknown)
+    ? '—' : `${Math.round(Number(l.measured_signal_dbm))} dBm`;
+  el.innerHTML = `
+    <div style="font-weight:700;font-size:13px;margin-bottom:3px">${esc(l.name)}</div>
+    <div style="font-size:11px;color:#555;margin-bottom:5px">PtP radio link · ${chip}</div>
+    <table style="font-size:11px;color:#333;border-collapse:collapse">
+      <tr><td style="color:#888;padding-right:8px">Distance</td><td>${Number(l.distance_km).toFixed(2)} km</td></tr>
+      <tr><td style="color:#888;padding-right:8px">Expected</td><td>${Math.round(Number(l.expected_signal_dbm))} dBm</td></tr>
+      <tr><td style="color:#888;padding-right:8px">Measured</td><td>${measured}</td></tr>
+      <tr><td style="color:#888;padding-right:8px">Verdict</td><td>${esc(String(l.verdict).replace('_', ' '))}</td></tr>
+    </table>
+    <div style="font-size:10px;color:#999;margin-top:5px">Click to open in Network</div>`;
   return el;
 }
 

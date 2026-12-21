@@ -994,6 +994,7 @@ export interface MapData {
   business_location: { lat: number; lng: number } | null;
   layers: Record<MapLayer, MapPoint[]>;
   fibre_spans: FibreSpanSeg[];
+  radio_links?: RadioLinkSeg[];
   counts: Record<MapLayer, number>;
   unplaced: Record<MapLayer, number>;
   center: { lat: number; lng: number } | null;
@@ -1628,6 +1629,64 @@ export interface AccessPoint {
   is_active: boolean;
   client_count: number;
   utilization: number | null;
+}
+
+export interface RadioLinkBudget {
+  distance_km: number;
+  azimuth_a_to_b: number;
+  azimuth_b_to_a: number;
+  fspl_db: number;
+  expected_signal_dbm: number;
+  fade_margin_db: number;
+  design_mcs: number | null;
+  est_phy_mbps: number;
+  est_throughput_mbps: number;
+  fresnel_radius_m: number;
+  clearance_needed_m: number;
+  earth_bulge_m: number;
+  verdict: string;
+  advice: string;
+}
+
+/** A point-to-point backhaul between two towers. A = the AP end, B = the station end. */
+export interface RadioLink {
+  id: number;
+  name: string;
+  a_tower: number;
+  a_tower_name: string;
+  b_tower: number;
+  b_tower_name: string;
+  radio_model: 'litebeam_5ac_gen2' | 'litebeam_5ac_lr' | 'powerbeam_5ac_gen2' | 'nanobeam_5ac_gen2' | 'other';
+  frequency_mhz: number;
+  channel_width_mhz: 20 | 40 | 80;
+  tx_power_dbm: number;
+  a_gain_dbi: number | null;
+  b_gain_dbi: number | null;
+  a_height_m: number | null;
+  b_height_m: number | null;
+  a_ip: string | null;
+  b_ip: string | null;
+  a_equipment: number | null;
+  b_equipment: number | null;
+  status: 'planned' | 'active' | 'down';
+  measured_signal_dbm: number | null;
+  measured_at: string | null;
+  notes: string;
+  is_active: boolean;
+  budget: RadioLinkBudget | null;
+  measured: { delta_db: number; verdict: string; advice: string } | null;
+}
+
+/** A radio link as a map line (both towers placed). */
+export interface RadioLinkSeg {
+  id: number;
+  name: string;
+  status: RadioLink['status'];
+  from_lat: number; from_lng: number; to_lat: number; to_lng: number;
+  distance_km: number;
+  expected_signal_dbm: number;
+  measured_signal_dbm: number | null;
+  verdict: string;
 }
 
 export interface Reconciliation {
@@ -2436,5 +2495,6 @@ export const api = {
     },
     towers: crud<Tower>('/pppoe/towers'),
     accessPoints: crud<AccessPoint>('/pppoe/access-points'),
+    radioLinks: crud<RadioLink>('/pppoe/radio-links'),
   },
 };
