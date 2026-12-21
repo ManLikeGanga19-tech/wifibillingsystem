@@ -7,7 +7,7 @@ from apps.fibre.models import FibrePoint
 from apps.ops.models import Equipment
 from apps.provisioning.models import Router
 
-from .models import AccessPoint, Client, Invoice, ServicePlan, Tower
+from .models import AccessPoint, Client, Invoice, RadioLink, ServicePlan, Tower
 
 
 class ServicePlanSerializer(serializers.ModelSerializer):
@@ -31,6 +31,80 @@ class TowerSerializer(serializers.ModelSerializer):
     class Meta:
         model = Tower
         fields = ["id", "name", "gps_lat", "gps_lng", "notes", "is_active", "access_point_count"]
+
+
+class RadioLinkSerializer(serializers.ModelSerializer):
+    """A PtP link plus its computed plan. Both towers (and any equipment) must belong to the
+    acting ISP — TenantPrimaryKeyRelatedField refuses another tenant's ids."""
+
+    a_tower = TenantPrimaryKeyRelatedField(queryset=Tower.objects.all())
+    b_tower = TenantPrimaryKeyRelatedField(queryset=Tower.objects.all())
+    a_tower_name = serializers.CharField(source="a_tower.name", read_only=True)
+    b_tower_name = serializers.CharField(source="b_tower.name", read_only=True)
+    a_equipment = TenantPrimaryKeyRelatedField(
+        queryset=Equipment.objects.all(), required=False, allow_null=True
+    )
+    b_equipment = TenantPrimaryKeyRelatedField(
+        queryset=Equipment.objects.all(), required=False, allow_null=True
+    )
+    a_gain_dbi = serializers.FloatField(required=False, allow_null=True, min_value=0, max_value=40)
+    b_gain_dbi = serializers.FloatField(required=False, allow_null=True, min_value=0, max_value=40)
+    a_height_m = serializers.FloatField(required=False, allow_null=True, min_value=0, max_value=500)
+    b_height_m = serializers.FloatField(required=False, allow_null=True, min_value=0, max_value=500)
+    budget = serializers.SerializerMethodField()
+    measured = serializers.SerializerMethodField()
+
+    class Meta:
+        model = RadioLink
+        fields = [
+            "id", "name", "a_tower", "a_tower_name", "b_tower", "b_tower_name",
+            "radio_model", "frequency_mhz", "channel_width_mhz", "tx_power_dbm",
+            "a_gain_dbi", "b_gain_dbi", "a_height_m", "b_height_m", "a_ip", "b_ip",
+            "a_equipment", "b_equipment", "status", "measured_signal_dbm", "measured_at",
+            "notes", "is_active", "budget", "measured",
+        ]
+        read_only_fields = ["measured_at"]
+
+    def validate(self, attrs):
+        a = attrs.get("a_tower", getattr(self.instance, "a_tower", None))
+        b = attrs.get("b_tower", getattr(self.instance, "b_tower", None))
+        if a is not None and a == b:
+            raise serializers.ValidationError({"b_tower": "A link joins two different towers."})
+        return attrs
+
+    def _stamp_measurement(self, validated, instance=None):
+        if "measured_signal_dbm" in validated:
+            new = validated["measured_signal_dbm"]
+            old = getattr(instance, "measured_signal_dbm", None)
+            if new != old:
+                validated["measured_at"] = timezone.now() if new is not None else None
+        return validated
+
+    def create(self, validated):
+        return super().create(self._stamp_measurement(validated))
+
+    def update(self, instance, validated):
+        return super().update(instance, self._stamp_measurement(validated, instance))
+
+    def _budget(self, obj):
+        cache = getattr(self, "_budget_cache", None)
+        if cache is None:
+            cache = self._budget_cache = {}
+        if obj.pk not in cache:
+            cache[obj.pk] = obj.budget()
+        return cache[obj.pk]
+
+    def get_budget(self, obj) -> dict | None:
+        b = self._budget(obj)
+        return b.as_dict() if b else None
+
+    def get_measured(self, obj) -> dict | None:
+        from .radiolink import compare_measured
+
+        b = self._budget(obj)
+        if b is None:
+            return None
+        return compare_measured(b.expected_signal_dbm, obj.measured_signal_dbm)
 
 
 class AccessPointSerializer(serializers.ModelSerializer):

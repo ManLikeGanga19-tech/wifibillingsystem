@@ -8,6 +8,7 @@ from .views import (
     InvoiceViewSet,
     PppoeChurnView,
     PppoeUsageSummaryView,
+    RadioLinkViewSet,
     ServicePlanViewSet,
     SuspendedNoticeView,
     TowerViewSet,
@@ -20,6 +21,7 @@ router.register("clients", ClientViewSet, basename="pppoe-client")
 router.register("invoices", InvoiceViewSet, basename="pppoe-invoice")
 router.register("towers", TowerViewSet, basename="pppoe-tower")
 router.register("access-points", AccessPointViewSet, basename="pppoe-ap")
+router.register("radio-links", RadioLinkViewSet, basename="pppoe-radio-link")
 
 urlpatterns = [
     path("settings/", PppoeSettingsView.as_view(), name="pppoe-settings"),

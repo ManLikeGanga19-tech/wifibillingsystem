@@ -137,6 +137,26 @@ class MapDataView(APIView):
             and s.to_point.gps_lat is not None and s.to_point.gps_lng is not None
         ]
 
+        # ---- PtP radio links between towers: lines, drawn only when both towers are placed.
+        from apps.pppoe.models import RadioLink
+
+        radio_links = []
+        for link in RadioLink.objects.filter(operator=op, is_active=True).select_related(
+            "a_tower", "b_tower"
+        ):
+            b = link.budget()
+            if b is None:
+                continue
+            radio_links.append({
+                "id": link.id, "name": link.name, "status": link.status,
+                "from_lat": float(link.a_tower.gps_lat), "from_lng": float(link.a_tower.gps_lng),
+                "to_lat": float(link.b_tower.gps_lat), "to_lng": float(link.b_tower.gps_lng),
+                "distance_km": round(b.distance_km, 2),
+                "expected_signal_dbm": round(b.expected_signal_dbm, 1),
+                "measured_signal_dbm": link.measured_signal_dbm,
+                "verdict": b.verdict,
+            })
+
         # The map opens on: the ISP's business location if they've set it, else the centroid of
         # their placed assets, else nothing (the client falls back to the device location).
         business = (
@@ -157,6 +177,7 @@ class MapDataView(APIView):
             # Span segments are lines, not pins — a separate structure the client draws under the
             # point layers.
             "fibre_spans": fibre_spans,
+            "radio_links": radio_links,
             "counts": {"towers": len(towers), "clients": len(clients),
                        "routers": len(routers), "leads": len(leads), "fibre": len(fibre)},
             # placed vs total, so the UI can say "12 of 40 routers need a pin"
