@@ -47,7 +47,9 @@ def _invoice(client, *, days_ago: int, status=Invoice.Status.UNPAID, paid_days_a
     return inv
 
 
-def _suspended_client(*, operator=None, suspended_days_ago: int, balance: Decimal, reason="overdue"):
+def _suspended_client(
+    *, operator=None, suspended_days_ago: int, balance: Decimal, reason="overdue"
+):
     client = PppoeClientFactory(
         operator=operator or OperatorFactory(),
         status=Client.Status.SUSPENDED,
