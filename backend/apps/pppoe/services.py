@@ -508,6 +508,39 @@ def _invoice_number(operator, period_start) -> str:
     return f"{prefix}-{operator.id}-{period_start:%Y%m}-{secrets.randbelow(10000):04d}"
 
 
+def next_bill_date(client: Client):
+    """When this client is next billed: the due date of their oldest open invoice, or —
+    with everything paid — the day after the last invoiced period ends (their paid-through
+    date). None if they have never been invoiced."""
+    from datetime import timedelta
+
+    open_inv = (
+        client.invoices.filter(status__in=Invoice.OPEN_STATUSES)
+        .order_by("period_start").first()
+    )
+    if open_inv is not None:
+        return open_inv.due_date
+    last = client.invoices.order_by("-period_end").first()
+    return last.period_end + timedelta(days=1) if last else None
+
+
+def _reanchor_on_payment(client: Client, invoice: Invoice, today) -> None:
+    """Pay-any-day: restart a late-paid invoice's month on the day it was paid and move the
+    client's billing day there. The period runs to the day before the next occurrence of the
+    new billing day (capped at 28, so it exists in every month), and the invoicing run then
+    bills on that day — never twice for the same month."""
+    from datetime import timedelta
+
+    from .models import default_next_due
+
+    day = min(today.day, 28)
+    invoice.period_start = today
+    invoice.period_end = default_next_due(day, today) - timedelta(days=1)
+    invoice.save(update_fields=["period_start", "period_end"])
+    client.billing_day = day
+    client.save(update_fields=["billing_day", "updated_at"])
+
+
 def issue_invoice(client: Client, period_start, *, grace_days: int = 3) -> Invoice | None:
     """Create this month's invoice for a client (idempotent per period). Reduces
     the client's running balance; due date = period start + grace."""
@@ -528,7 +561,15 @@ def issue_invoice(client: Client, period_start, *, grace_days: int = 3) -> Invoi
             due_date=start + timedelta(days=grace_days),
         )
         client.balance = client.balance - client.plan.price
-        client.next_due_date = invoice.due_date
+        if client.balance >= 0:
+            # Credit already covers it (paid ahead, or a free plan): the bill is settled the
+            # moment it is issued, so it must not sit UNPAID or drive a due date.
+            invoice.status = Invoice.Status.PAID
+            invoice.paid_at = timezone.now()
+            invoice.save(update_fields=["status", "paid_at"])
+            client.next_due_date = end + timedelta(days=1)
+        else:
+            client.next_due_date = invoice.due_date
         client.save(update_fields=["balance", "next_due_date", "updated_at"])
     audit(
         "pppoe_invoice_issued",
@@ -543,14 +584,30 @@ def apply_payment_to_invoices(client: Client, *, restore: bool = True) -> None:
     """After a payment credits the client's balance, settle open invoices oldest
     first while the balance covers them, and (unless restore=False) restore service if it
     was suspended."""
+    from .models import PppoeSettings
+
+    today = timezone.localdate()
     open_invoices = client.invoices.filter(
         status__in=Invoice.OPEN_STATUSES
     ).order_by("period_start")
+    settled = []
     for invoice in open_invoices:
         if client.balance >= invoice.amount or client.balance >= 0:
             invoice.status = Invoice.Status.PAID
             invoice.paid_at = timezone.now()
             invoice.save(update_fields=["status", "paid_at"])
+            settled.append(invoice)
+    if settled and not client.invoices.filter(status__in=Invoice.OPEN_STATUSES).exists():
+        # Paid up. With pay-any-day billing, a bill paid late restarts the month today.
+        latest = settled[-1]
+        if latest.due_date < today and PppoeSettings.objects.filter(
+            operator_id=client.operator_id, cycle_starts_on_payment=True
+        ).exists():
+            _reanchor_on_payment(client, latest, today)
+        # A renewal moves the next bill to the end of what is now paid for (this also
+        # re-arms the pre-expiry reminder, which keys off next_due_date).
+        client.next_due_date = next_bill_date(client)
+        client.save(update_fields=["next_due_date", "updated_at"])
     # Fully settled (no debt) -> restore, but only a line that was suspended FOR NOT
     # PAYING. A line the ISP suspended by hand (abuse, a dispute) stays off until they lift
     # it: a payment must never silently overrule that decision.

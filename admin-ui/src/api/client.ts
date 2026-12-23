@@ -1398,6 +1398,8 @@ export interface PppoeSettings {
   pre_expiry_reminder_hours: number[];
   fup_alert_percents: number[];
   auto_generate_invoices: boolean;
+  /** Pay-any-day: a bill paid late restarts the client's month on the day they paid. */
+  cycle_starts_on_payment: boolean;
   invoice_prefix: string;
   choices: { prune_days: number[]; churn_days: number[]; reminder_hours: number[]; fup_percents: number[] };
   fup_metering_ready: boolean;

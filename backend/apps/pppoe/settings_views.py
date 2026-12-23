@@ -55,6 +55,7 @@ class PppoeSettingsSerializer(serializers.Serializer):
         allowed=PppoeSettings.FUP_PERCENT_CHOICES, required=False
     )
     auto_generate_invoices = serializers.BooleanField(required=False)
+    cycle_starts_on_payment = serializers.BooleanField(required=False)
     invoice_prefix = serializers.RegexField(
         # Letters/digits only, 1–8 chars — it becomes part of an invoice number.
         r"^[A-Za-z0-9]{1,8}$", required=False,
@@ -87,6 +88,7 @@ def _as_dict(row: PppoeSettings) -> dict:
         "pre_expiry_reminder_hours": row.pre_expiry_reminder_hours,
         "fup_alert_percents": row.fup_alert_percents,
         "auto_generate_invoices": row.auto_generate_invoices,
+        "cycle_starts_on_payment": row.cycle_starts_on_payment,
         "invoice_prefix": row.invoice_prefix,
         # The console renders chips from these, so the allow-lists live in one place.
         "choices": {
