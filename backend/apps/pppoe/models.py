@@ -431,6 +431,11 @@ class PppoeSettings(models.Model):
     auto_generate_invoices = models.BooleanField(default=True)
     #: Prefix for invoice numbers: "INV" -> INV-000123.
     invoice_prefix = models.CharField(max_length=8, default="INV")
+    #: Pay-any-day billing: when a subscriber pays a bill LATE, their month restarts on the
+    #: day they paid and their billing day moves there, instead of staying on the old date
+    #: (paid on the 1st for a bill due on the 19th -> next bill on the 1st, not the 19th).
+    #: Off by default, so existing ISPs keep fixed anniversary dates until they opt in.
+    cycle_starts_on_payment = models.BooleanField(default=False)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

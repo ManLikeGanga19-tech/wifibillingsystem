@@ -45,6 +45,7 @@ export default function PppoePanel() {
         pre_expiry_reminder_hours: s.pre_expiry_reminder_hours,
         fup_alert_percents: s.fup_alert_percents,
         auto_generate_invoices: s.auto_generate_invoices,
+        cycle_starts_on_payment: s.cycle_starts_on_payment,
         invoice_prefix: s.invoice_prefix,
       });
       setS(saved);
@@ -144,6 +145,17 @@ export default function PppoePanel() {
           />
           Auto-generate invoices on each client's billing anniversary
         </label>
+        <label className="mb-1 flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={s.cycle_starts_on_payment}
+            onChange={(e) => set({ cycle_starts_on_payment: e.target.checked })}
+          />
+          Pay any day: a late payment restarts the client's month on the day they pay
+        </label>
+        <p className="mb-4 ml-6 text-[10px] text-[#141414]/45">
+          Paid on the 1st for a bill due on the 19th → their next bill is on the 1st. Off keeps a fixed billing day.
+        </p>
         <Field label="Invoice number prefix" className="max-w-xs">
           <input
             className={inputCls}
