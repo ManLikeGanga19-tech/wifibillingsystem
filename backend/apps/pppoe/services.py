@@ -230,6 +230,11 @@ def provision_client(client: Client) -> None:
             adapter.ensure_pppoe_mss_clamp()
         except Exception:
             logger.exception("Could not ensure the MSS clamp on router %s", client.router_id)
+        # FastTrack skips the plan's queue, so the customer would run unlimited.
+        try:
+            adapter.disable_fasttrack()
+        except Exception:
+            logger.exception("Could not disable FastTrack on router %s", client.router_id)
     # The walled garden is what makes a later suspension mean "no internet" on this router.
     # Best-effort here (the hourly heal re-asserts it); never fail an install over it.
     try:

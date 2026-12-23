@@ -327,6 +327,8 @@ function DiagnoseModal({ router, onClose }: { router: ApiRouter; onClose: () => 
   if (diag) {
     if (diag.cpu_load !== null && diag.cpu_load >= 80)
       hits.push(`Router CPU at ${diag.cpu_load}% — the board is the bottleneck; everything slows regardless of per-client limits.`);
+    if (diag.fasttrack_active)
+      hits.push('FastTrack is on — traffic skips every speed queue, so plans and the fair-share cap are not enforced and one heavy user can flood the line. WIFI.OS turns it off within the hour; Save on Edit router does it now.');
     if (diag.mss_clamp_present === false)
       hits.push('The TCP-MSS clamp is missing — PPPoE clients hit a PMTU black hole (HTTPS and big pages crawl / half-load). It self-heals nightly, or re-provision a client to restore it now.');
     if (diag.oversubscription_ratio !== null && diag.oversubscription_ratio >= 10)

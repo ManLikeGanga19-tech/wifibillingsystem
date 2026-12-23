@@ -357,3 +357,59 @@ def test_diagnose_reports_what_the_line_faces_at_burst():
     assert body["sold_burst_download_mbps"] == 36.0  # a plan without burst counts its base
     assert body["burst_oversubscription_ratio"] == 1.2
     assert body["fair_share_enabled"] is False
+
+
+# --- FastTrack (production RB951, 2026-12-23: 88 Mbps to three 8 Mbps clients) -------------
+
+
+def with_fasttrack(fake, disabled="false"):
+    fake.tables["/ip/firewall/filter"] = [
+        {".id": "*f1", "chain": "forward", "action": "accept", "disabled": "false"},
+        {".id": "*f2", "chain": "forward", "action": "fasttrack-connection",
+         "disabled": disabled, "comment": "defconf: fasttrack"},
+    ]
+    return fake
+
+
+def test_fasttrack_is_disabled_not_deleted(mocker):
+    fake = with_fasttrack(homelink_like())
+    adapter_for(fake, mocker).disable_fasttrack()
+    rules = {r[".id"]: r for r in fake.tables["/ip/firewall/filter"]}
+    assert rules["*f2"]["disabled"] == "true"          # kept, visible, reversible
+    assert rules["*f2"]["comment"] == "defconf: fasttrack"
+    assert rules["*f1"]["disabled"] == "false"         # other rules untouched
+
+
+def test_disabling_fasttrack_is_idempotent(mocker):
+    fake = with_fasttrack(homelink_like(), disabled="true")
+    adapter_for(fake, mocker).disable_fasttrack()
+    assert fake.writes == []
+
+
+def test_diagnose_sees_a_live_fasttrack_rule_until_it_is_disabled(mocker):
+    fake = with_fasttrack(homelink_like())
+    a = adapter_for(fake, mocker)
+    assert a._fasttrack_rule_ids(fake) == ["*f2"]
+    a.disable_fasttrack()
+    assert a._fasttrack_rule_ids(fake) == []
+
+
+def test_diagnose_api_reports_fasttrack():
+    r = RouterFactory(uplink_mbps=60)
+    body = api_as(r.operator).get(f"/api/v1/routers/{r.id}/diagnose/").json()
+    assert body["fasttrack_active"] is False  # the dummy router has none
+
+
+def test_heal_turns_fasttrack_off_on_every_reachable_router(mocker):
+    mocker.patch.object(Router, "is_reachable", new_callable=mocker.PropertyMock,
+                        return_value=True)
+    r = RouterFactory(uplink_mbps=30, fair_share_enabled=False)
+    heal_router_enforcement()
+    assert ("fasttrack_off", r.pk) in DummyAdapter.calls
+
+
+def test_saving_the_uplink_turns_fasttrack_off(django_capture_on_commit_callbacks):
+    r = RouterFactory(uplink_mbps=30, fair_share_enabled=True)
+    with django_capture_on_commit_callbacks(execute=True):
+        api_as(r.operator).patch(f"/api/v1/routers/{r.id}/", {"uplink_mbps": 60}, format="json")
+    assert ("fasttrack_off", r.pk) in DummyAdapter.calls

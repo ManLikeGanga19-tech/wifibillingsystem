@@ -1158,6 +1158,40 @@ class MikroTikRestAdapter(ProvisioningAdapter):
                 f"ensure_pppoe_mss_clamp failed on {self.router}: {exc}"
             ) from exc
 
+    def _fasttrack_rule_ids(self, c) -> list[str]:
+        """IDs of ENABLED FastTrack filter rules, matched client-side (see _clamp_rule_ids:
+        REST query filtering is unreliable, so read the rows and compare here)."""
+        resp = c.get("/ip/firewall/filter", params={".proplist": ".id,action,disabled"})
+        resp.raise_for_status()
+        return [
+            row[".id"]
+            for row in resp.json()
+            if row.get("action") == "fasttrack-connection"
+            and str(row.get("disabled", "false")).lower() not in ("true", "yes")
+        ]
+
+    def disable_fasttrack(self) -> ProvisionResult:
+        """Disable every enabled FastTrack rule. RouterOS's default firewall ships one, and
+        FastTracked traffic skips simple queues — the PPPoE/hotspot plan queues and the
+        fair-share parent alike — so customers run unlimited and one heavy user can flood the
+        line (production RB951, 2026-12-23: 88 Mbps to three 8 Mbps clients, far clients'
+        PPPoE dropping). Disabled, not deleted, so the change is visible and reversible.
+        Idempotent: on a router without one this is a single read."""
+        try:
+            with self._client() as c:
+                ids = self._fasttrack_rule_ids(c)
+                for rid in ids:
+                    c.patch(
+                        f"/ip/firewall/filter/{rid}", json={"disabled": "true"}
+                    ).raise_for_status()
+            return ProvisionResult(
+                ok=True,
+                message=f"fasttrack disabled ({len(ids)} rule(s))" if ids else "no fasttrack",
+                raw={"disabled": len(ids)},
+            )
+        except httpx.HTTPError as exc:
+            raise ProvisioningError(f"disable_fasttrack failed on {self.router}: {exc}") from exc
+
     def get_speed_diagnostics(self) -> SpeedDiagnostics:
         """Read-only snapshot for the 'clients are slow' investigation. Each sub-read is
         isolated so a router that answers most calls but not one still returns what it can.
@@ -1189,6 +1223,13 @@ class MikroTikRestAdapter(ProvisioningAdapter):
                     diag.mss_clamp_present = bool(self._clamp_rule_ids(c))
                 except httpx.HTTPError:
                     diag.notes.append("could not read the firewall mangle rules")
+
+                # FastTrack bypasses every simple queue, so a live rule means no plan limit
+                # or fair-share cap is actually being enforced.
+                try:
+                    diag.fasttrack_active = bool(self._fasttrack_rule_ids(c))
+                except httpx.HTTPError:
+                    diag.notes.append("could not read the firewall filter rules")
 
                 # Simple-queue count — a double-limit (profile + leftover queue) shows here.
                 # STATIC queues only: RouterOS creates a DYNAMIC queue per dialled-in PPPoE

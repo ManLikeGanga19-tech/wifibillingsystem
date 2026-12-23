@@ -433,6 +433,8 @@ export interface RouterDiagnostics {
   mem_used_pct: number | null;
   uptime: string;
   mss_clamp_present: boolean | null;
+  /** An enabled FastTrack rule: traffic skips every speed queue. */
+  fasttrack_active?: boolean | null;
   simple_queue_count: number | null;
   /** Per-user queues RouterOS creates while a customer is connected (absent on older APIs). */
   dynamic_queue_count?: number | null;
