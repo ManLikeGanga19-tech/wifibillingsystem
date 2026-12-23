@@ -118,6 +118,10 @@ class SpeedDiagnostics:
     dynamic_queue_count: int | None = None
     # Is the fair-share parent queue present on the router? None = could not read it.
     fair_share_queue_present: bool | None = None
+    # Is an ENABLED FastTrack rule on the router? FastTracked traffic skips simple queues
+    # entirely, so plans, bursts and the fair-share cap stop limiting anything (production
+    # RB951, 2026-12-23: 88 Mbps to three 8 Mbps clients). None = could not read it.
+    fasttrack_active: bool | None = None
     pppoe_active_count: int | None = None
     # Busiest interfaces right now — the WAN uplink shows here when it is saturated.
     top_interfaces: list["InterfaceRate"] = field(default_factory=list)
@@ -244,6 +248,13 @@ class ProvisioningAdapter(ABC):
         """Clamp TCP MSS to the path MTU on the router so PPPoE customers (whose link MTU is
         ~1480, below Ethernet's 1500) don't get slow or hung connections to the many sites
         that break Path-MTU Discovery. Router-wide and idempotent; default no-op."""
+        return ProvisionResult(ok=True, message="noop")
+
+    def disable_fasttrack(self) -> ProvisionResult:
+        """Disable every enabled FastTrack rule: FastTracked connections bypass simple queues,
+        so with one on, plan speeds and the fair-share cap silently stop being enforced.
+        Disabled rather than deleted, so an ISP can see what changed. Idempotent; default
+        no-op."""
         return ProvisionResult(ok=True, message="noop")
 
     def ensure_fair_share(self) -> ProvisionResult:

@@ -418,14 +418,20 @@ def apply_fair_share(self, router_id: int):
     router = Router.objects.filter(pk=router_id, is_active=True).first()
     if router is None:
         return "gone"
-    return get_adapter(router).ensure_fair_share().message
+    adapter = get_adapter(router)
+    message = adapter.ensure_fair_share().message
+    if router.fair_share_active:
+        # The cap means nothing while FastTrack lets traffic skip the queues.
+        adapter.disable_fasttrack()
+    return message
 
 
 @shared_task
 def heal_router_enforcement():
-    """Hourly: re-assert the router-wide pieces that billing depends on — the PPPoE MSS clamp
-    and the suspended walled garden — on every reachable router that carries PPPoE or static
-    lines (in any state: a cancelled static line still needs the wall).
+    """Hourly: re-assert the router-wide pieces that billing depends on — FastTrack off (so
+    the speed queues are enforced), the PPPoE MSS clamp and the suspended walled garden — on
+    every reachable router that carries PPPoE or static lines (in any state: a cancelled
+    static line still needs the wall).
 
     A factory reset or a hand-edit can wipe the walled garden, and then a suspension silently
     stops meaning anything. Both helpers are idempotent, so on a healthy router this only
@@ -452,6 +458,8 @@ def heal_router_enforcement():
         try:
             ensure_portal_reachable(router)
             _ensure_router_portal(router)
+            # Every WIFI.OS speed limit is a queue; FastTrack makes traffic skip all of them.
+            get_adapter(router).disable_fasttrack()
             if router.id in pppoe_router_ids:
                 get_adapter(router).ensure_pppoe_mss_clamp()
             if router.id in line_router_ids:

@@ -104,6 +104,10 @@ class DummyAdapter(ProvisioningAdapter):
         DummyAdapter.calls.append(("mss_clamp", self.router.pk))
         return ProvisionResult(ok=True, message="mss clamp ensured")
 
+    def disable_fasttrack(self) -> ProvisionResult:
+        DummyAdapter.calls.append(("fasttrack_off", self.router.pk))
+        return ProvisionResult(ok=True, message="fasttrack off")
+
     def ensure_fair_share(self) -> ProvisionResult:
         DummyAdapter.calls.append(
             ("fair_share", self.router.pk, self.router.fair_share_active,
@@ -119,6 +123,7 @@ class DummyAdapter(ProvisioningAdapter):
             cpu_load=0,
             mem_used_pct=0,
             mss_clamp_present=True,
+            fasttrack_active=False,
             simple_queue_count=0,
             dynamic_queue_count=len(DummyAdapter.pppoe_active),
             pppoe_active_count=len(DummyAdapter.pppoe_active),

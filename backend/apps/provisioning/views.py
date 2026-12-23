@@ -174,6 +174,7 @@ class RouterViewSet(TenantModelViewSet):
                 "mem_used_pct": diag.mem_used_pct,
                 "uptime": diag.uptime,
                 "mss_clamp_present": diag.mss_clamp_present,
+                "fasttrack_active": diag.fasttrack_active,
                 "simple_queue_count": diag.simple_queue_count,
                 "dynamic_queue_count": diag.dynamic_queue_count,
                 "fair_share_enabled": router.fair_share_enabled,
