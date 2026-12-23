@@ -1,12 +1,12 @@
-# One-off ops job (read-only): why are cookie-authenticated writes failing CSRF?
-name: Ops — API recovery
+# One-off ops job: move HomeLink client "jane" to a 1st-of-month cycle (paid 1 Dec -> next bill 1 Jan).
+name: Ops - API recovery
 
 on:
   push:
     branches: [ops/api-recovery]
 
 jobs:
-  csrf-diag:
+  jane-billing:
     runs-on: ubuntu-latest
     steps:
       - name: Load the deploy key
@@ -22,19 +22,33 @@ jobs:
           echo "${VPS_SSH_PORT:-22}" > ~/.ssh/wifios_port
           ssh-keyscan -p "${VPS_SSH_PORT:-22}" -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
 
-      - name: CSRF diagnostics (read-only)
+      - name: Re-date Jane's December bill to 1-31 Dec, next bill 1 Jan
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
         run: |
+          set -euo pipefail
           port="$(cat ~/.ssh/wifios_port)"
           ssh -i ~/.ssh/deploy_key -p "$port" -o StrictHostKeyChecking=accept-new \
             "deploy@${VPS_HOST}" 'bash -s' <<'REMOTE'
+          set -e
           cd ~/wifios/deploy
           C="docker compose -f docker-compose.prod.yml --env-file .env --profile staging"
-          echo "===== CSRF / cookie settings from .env (non-secret keys only)"
-          grep -E '^(CSRF_TRUSTED_ORIGINS|COOKIE_DOMAIN|ALLOWED_HOSTS|TENANT_BASE_DOMAIN)=' .env || echo "(none set)"
-          echo "===== effective settings in the running api"
-          $C exec -T api python manage.py shell -c "from django.conf import settings as s; print('CSRF_TRUSTED_ORIGINS', s.CSRF_TRUSTED_ORIGINS); print('CSRF_COOKIE_DOMAIN', s.CSRF_COOKIE_DOMAIN); print('SESSION_COOKIE_DOMAIN', s.SESSION_COOKIE_DOMAIN)"
-          echo "===== CSRF failures in api logs (last 2h)"
-          $C logs --no-color --since 2h api 2>&1 | grep -iE "csrf|Forbidden|restore" | tail -40
+          $C exec -T api python manage.py shell <<'PY'
+          from datetime import date
+          from django.db import transaction
+          from apps.pppoe.models import Client, Invoice
+          c = Client.objects.get(operator__slug="homelink", pppoe_username="jane")
+          inv = Invoice.objects.get(client=c, period_start=date(2026, 12, 16))
+          print("BEFORE", c.billing_day, c.next_due_date, inv.period_start, inv.period_end, inv.status)
+          assert inv.status == "paid" and c.billing_day == 16, "unexpected state, nothing changed"
+          with transaction.atomic():
+              inv.period_start = date(2026, 12, 1)
+              inv.period_end = date(2026, 12, 31)
+              inv.save(update_fields=["period_start", "period_end"])
+              c.billing_day = 1
+              c.next_due_date = date(2027, 1, 1)
+              c.save(update_fields=["billing_day", "next_due_date", "updated_at"])
+          c.refresh_from_db(); inv.refresh_from_db()
+          print("AFTER", c.billing_day, c.next_due_date, inv.period_start, inv.period_end, inv.status)
+          PY
           REMOTE
