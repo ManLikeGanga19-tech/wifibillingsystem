@@ -22,7 +22,7 @@ jobs:
           echo "${VPS_SSH_PORT:-22}" > ~/.ssh/wifios_port
           ssh-keyscan -p "${VPS_SSH_PORT:-22}" -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
 
-      - name: Read-only router diagnostics
+      - name: Read-only ping and log check
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
         run: |
@@ -37,34 +37,22 @@ jobs:
           from apps.provisioning.adapters import get_adapter
           r = Router.objects.get(operator__slug="homelink", name__icontains="Site A")
           a = get_adapter(r)
-          def show(title, rows, keys=None):
-              print("=====", title)
-              for row in rows if isinstance(rows, list) else [rows]:
-                  print(json.dumps({k: row.get(k) for k in keys} if keys else row))
           with a._client() as c:
-              g = lambda p: c.get(p, timeout=30).json()
-              show("resource", g("/system/resource"), ["uptime", "cpu-load", "version", "board-name"])
-              try:
-                  show("health", g("/system/health"))
-              except Exception as e:
-                  print("health n/a", e)
-              show("ppp active", g("/ppp/active"), ["name", "address", "caller-id", "uptime"])
-              show("queues", g("/queue/simple"), ["name", "target", "parent", "max-limit", "rate", "dropped", "disabled", "dynamic"])
-              show("fasttrack", [x for x in g("/ip/firewall/filter") if x.get("action") == "fasttrack-connection"], ["action", "disabled", "comment"])
-              show("ether stats", g("/interface/ethernet"), ["name", "speed", "full-duplex", "rx-fcs-error", "rx-error-events", "tx-collision", "rx-too-short", "link-downs"])
-              show("interfaces", g("/interface"), ["name", "type", "running", "link-downs", "rx-error", "tx-error", "rx-drop", "tx-drop", "tx-queue-drop"])
-              show("dhcp leases", g("/ip/dhcp-server/lease"), ["address", "mac-address", "host-name", "server", "status"])
-              show("arp", g("/ip/arp"), ["address", "mac-address", "interface", "dynamic"])
-              show("neighbors", g("/ip/neighbor"), ["interface", "identity", "platform", "board", "address", "mac-address"])
-              show("bridge hosts", g("/interface/bridge/host"), ["mac-address", "on-interface", "bridge", "vid", "local"])
-              calvin = [x for x in g("/ppp/active") if x.get("name") == "calvin"]
-              if calvin:
-                  ip = calvin[0]["address"]
-                  p = c.post("/ping", json={"address": ip, "count": "100", "interval": "0.2", "size": "1400"}, timeout=90).json()
-                  show("ping calvin " + ip, p[-1] if p else {}, ["sent", "received", "packet-loss", "min-rtt", "avg-rtt", "max-rtt"])
-                  p2 = c.post("/ping", json={"address": "1.1.1.1", "count": "30", "interval": "0.2"}, timeout=60).json()
-                  show("ping internet 1.1.1.1", p2[-1] if p2 else {}, ["sent", "received", "packet-loss", "avg-rtt", "max-rtt"])
-              logs = g("/log")
-              show("log (last 40 relevant)", [x for x in logs if any(t in x.get("topics", "") for t in ("pppoe", "ppp", "error", "critical", "system"))][-40:], ["time", "topics", "message"])
+              act = {x["name"]: x for x in c.get("/ppp/active", timeout=30).json()}
+              print("===== sessions", {k: v.get("uptime") for k, v in act.items()})
+              for label, addr in (("calvin", act.get("calvin", {}).get("address")), ("jane (control)", act.get("jane", {}).get("address")), ("internet 1.1.1.1", "1.1.1.1")):
+                  if not addr:
+                      continue
+                  try:
+                      resp = c.post("/ping", json={"address": addr, "count": "50"}, timeout=90)
+                      rows = resp.json()
+                      last = rows[-1] if isinstance(rows, list) and rows else rows
+                      print("===== ping", label, addr, json.dumps({k: last.get(k) for k in ("sent", "received", "packet-loss", "min-rtt", "avg-rtt", "max-rtt")} if isinstance(last, dict) else last))
+                  except Exception as e:
+                      print("===== ping", label, "failed:", e, getattr(resp, "text", "")[:200])
+              logs = c.get("/log", timeout=30).json()
+              print("===== log entries mentioning calvin / pppoe / reboot (last 60)")
+              for x in [x for x in logs if "calvin" in x.get("message", "") or "pppoe" in x.get("topics", "") or "reboot" in x.get("message", "") or "critical" in x.get("topics", "")][-60:]:
+                  print(x.get("time"), x.get("topics"), x.get("message"))
           PY
           REMOTE
