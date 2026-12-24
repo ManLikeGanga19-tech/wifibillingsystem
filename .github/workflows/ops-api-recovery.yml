@@ -1,4 +1,4 @@
-# One-off ops job (read-only): link and queue diagnostics on HomeLink Site A for Calvin's drops.
+# One-off ops job: reach Calvin's LiteBeams via temporary /32 host routes, ping-test, remove them.
 name: Ops - API recovery
 
 on:
@@ -22,7 +22,7 @@ jobs:
           echo "${VPS_SSH_PORT:-22}" > ~/.ssh/wifios_port
           ssh-keyscan -p "${VPS_SSH_PORT:-22}" -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
 
-      - name: Read-only ping and log check
+      - name: Temporary host routes to the LiteBeams, ping test, then remove them
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
         run: |
@@ -37,22 +37,37 @@ jobs:
           from apps.provisioning.adapters import get_adapter
           r = Router.objects.get(operator__slug="homelink", name__icontains="Site A")
           a = get_adapter(r)
+          TAG = "wifios-tmp-litebeam-check"
+          RADIOS = {"AP DNM-001-AP": "192.168.1.21", "STA DNM-001-STA (Calvin)": "192.168.1.22"}
           with a._client() as c:
-              act = {x["name"]: x for x in c.get("/ppp/active", timeout=30).json()}
-              print("===== sessions", {k: v.get("uptime") for k, v in act.items()})
-              for label, addr in (("calvin", act.get("calvin", {}).get("address")), ("jane (control)", act.get("jane", {}).get("address")), ("internet 1.1.1.1", "1.1.1.1")):
-                  if not addr:
-                      continue
+              def ping(label, addr, count=50):
                   try:
-                      resp = c.post("/ping", json={"address": addr, "count": "50"}, timeout=90)
-                      rows = resp.json()
-                      last = rows[-1] if isinstance(rows, list) and rows else rows
-                      print("===== ping", label, addr, json.dumps({k: last.get(k) for k in ("sent", "received", "packet-loss", "min-rtt", "avg-rtt", "max-rtt")} if isinstance(last, dict) else last))
+                      rows = c.post("/ping", json={"address": addr, "count": str(count), "interval": "0.2"}, timeout=120).json()
+                      rows = rows if isinstance(rows, list) else [rows]
+                      lost = sum(1 for x in rows if x.get("status") == "timeout" or "time" not in x)
+                      times = [x["time"] for x in rows if "time" in x]
+                      print("=====", label, addr, "replies", len(times), "of", len(rows), "| sample", times[:5], times[-5:], "| last row", json.dumps(rows[-1]))
                   except Exception as e:
-                      print("===== ping", label, "failed:", e, getattr(resp, "text", "")[:200])
-              logs = c.get("/log", timeout=30).json()
-              print("===== log entries mentioning calvin / pppoe / reboot (last 60)")
-              for x in [x for x in logs if "calvin" in x.get("message", "") or "pppoe" in x.get("topics", "") or "reboot" in x.get("message", "") or "critical" in x.get("topics", "")][-60:]:
-                  print(x.get("time"), x.get("topics"), x.get("message"))
+                      print("=====", label, addr, "ping failed:", e)
+              added = []
+              try:
+                  for name, ip in RADIOS.items():
+                      resp = c.put("/ip/address", json={"address": "192.168.1.250", "network": ip, "interface": "vlan-pppoe", "comment": TAG}, timeout=30)
+                      resp.raise_for_status()
+                      added.append(resp.json()[".id"])
+                  print("===== temp host routes added:", added)
+                  for name, ip in RADIOS.items():
+                      ping(name, ip)
+                  act = {x["name"]: x for x in c.get("/ppp/active", timeout=30).json()}
+                  if "calvin" in act:
+                      ping("Calvin router (over the link)", act["calvin"]["address"])
+                  if "jane" in act:
+                      ping("Jane router (control, wired)", act["jane"]["address"])
+              finally:
+                  for row in c.get("/ip/address", timeout=30).json():
+                      if row.get("comment") == TAG:
+                          c.delete("/ip/address/" + row[".id"], timeout=30).raise_for_status()
+                  left = [x for x in c.get("/ip/address", timeout=30).json() if x.get("comment") == TAG]
+                  print("===== cleanup done, temp entries left:", len(left))
           PY
           REMOTE
